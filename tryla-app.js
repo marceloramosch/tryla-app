@@ -3993,6 +3993,31 @@
     totals: quoteTotals,
     isInvoice: isInvoice,
     syncSet: function (k, v) { syncSet(k, v); },
+    // Para "Mi Panel": tareas abiertas del CRM y leads calientes sin tocar (mismas reglas que los Avisos)
+    tasks: function () {
+      return allOpenTasks().map(function (it) { return { clientId: it.client.id, client: it.client.name, id: it.task.id, text: it.task.text, dueAt: it.task.dueAt || "" }; });
+    },
+    hotUntouched: function () {
+      const out = [];
+      clients.forEach(function (c) {
+        if (c.status !== "HOT") return;
+        const d = daysInactive(c);
+        if (d !== null && d >= 3) out.push({ id: c.id, name: c.name, days: d });
+      });
+      return out.sort(function (a, b) { return b.days - a.days; });
+    },
+    toggleTask: function (clientId, taskId) {
+      const c = clients.find(function (x) { return x.id === clientId; });
+      if (!c) return;
+      toggleTask(c, taskId);
+      renderPipeline();
+      renderTasksTab();
+      if (window.refreshTaskReminders) window.refreshTaskReminders();
+    },
+    openClient: function (clientId) {
+      const c = clients.find(function (x) { return x.id === clientId; });
+      if (c) openLeadDrawer(c);
+    },
   };
 
   window.TrylaQuote = {

@@ -45,7 +45,7 @@
     "#tab-mypanel .pm-chk[aria-pressed='true']{background:var(--pm-ok);border-color:var(--pm-ok);color:#fff}#tab-mypanel .pm-chk svg{width:14px;height:14px}",
     "#tab-mypanel .pm-x{flex:none;border:0;background:transparent;color:var(--pm-ink2);width:28px;height:28px;border-radius:7px;font-size:18px;line-height:1;cursor:pointer}#tab-mypanel .pm-x:hover{color:var(--pm-red)}",
     "#tab-mypanel .pm-empty{color:var(--pm-ink2);font-size:13.5px;border:1px dashed var(--pm-line);border-radius:12px;padding:14px;text-align:center}",
-    "#tab-mypanel .pm-form{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:7px;align-items:center}",
+    "#tab-mypanel .pm-form{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto auto;gap:7px;align-items:center}",
     "#tab-mypanel .pm-inp{background:var(--pm-soft);border:1px solid transparent;border-radius:10px;padding:8px 10px;min-width:0;color:var(--pm-ink);font:inherit}#tab-mypanel .pm-inp:focus{border-color:var(--pm-acc);outline:none}",
     "#tab-mypanel .pm-btn{border:1px solid var(--pm-line);background:var(--pm-soft);color:var(--pm-ink);border-radius:10px;padding:8px 13px;font:inherit;font-weight:600;cursor:pointer}",
     "#tab-mypanel .pm-btn.p{background:var(--pm-acc);border-color:var(--pm-acc);color:#fff}#tab-mypanel .pm-btn.g{background:transparent}#tab-mypanel .pm-btn:disabled{opacity:.5;cursor:default}",
@@ -58,6 +58,12 @@
     "#tab-mypanel .pm-dtop{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start}#tab-mypanel .pm-dtop textarea{width:100%;min-height:72px;resize:vertical}",
     "#tab-mypanel .pm-dcols{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}",
     "#tab-mypanel .pm-dlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}",
+    "#tab-mypanel .pm-seg{display:inline-flex;gap:4px;background:var(--pm-soft);border-radius:12px;padding:4px;margin-bottom:12px}",
+    "#tab-mypanel .pm-seg button{border:0;background:transparent;color:var(--pm-ink2);font:inherit;font-weight:700;border-radius:9px;padding:7px 16px;cursor:pointer}",
+    "#tab-mypanel .pm-seg button[aria-pressed='true']{background:var(--pm-card);color:var(--pm-ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}",
+    "#tab-mypanel .pm-tag{border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700;background:var(--pm-soft);color:var(--pm-ink2)}#tab-mypanel .pm-tag.tr{background:var(--pm-accsoft);color:var(--pm-acc)}",
+    "#tab-mypanel .pm-link{border:0;background:transparent;color:var(--pm-acc);font:inherit;font-size:12px;font-weight:700;padding:0;cursor:pointer;text-decoration:underline}",
+    "#tab-mypanel .pm-sec{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--pm-ink2);margin-top:4px}",
     "@media(max-width:900px){#tab-mypanel .pm-c7,#tab-mypanel .pm-c5,#tab-mypanel .pm-c8,#tab-mypanel .pm-c4,#tab-mypanel .pm-c12{grid-column:span 12}#tab-mypanel .pm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}#tab-mypanel .pm-date{text-align:left}}",
     "@media(max-width:640px){#tab-mypanel .pm-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#tab-mypanel .pm-form .pm-title,#tab-mypanel .pm-form .pm-btn{grid-column:1/-1}#tab-mypanel .pm-dtop{grid-template-columns:minmax(0,1fr)}#tab-mypanel .pm-dlist{grid-template-columns:minmax(0,1fr)}}"
   ].join("\n");
@@ -65,17 +71,17 @@
   var HTML = '' +
     '<div class="pm-top"><div><div class="pm-eyebrow" id="pmGreet"></div><h2>Panel de Marcelo</h2></div>' +
     '<div class="pm-date" aria-live="polite"><span class="pm-dow" id="pmDow"></span><span class="pm-dmy" id="pmDmy"></span><span class="pm-wk" id="pmWk"></span></div></div>' +
-    '<div class="pm-stats" id="pmStats"></div>' +
+    '<div class="pm-seg" id="pmSeg" role="group" aria-label="Ver compromisos de"></div><div class="pm-stats" id="pmStats"></div>' +
     '<div class="pm-grid">' +
     '<section class="pm-card pm-c7"><div class="pm-card-h"><h3>Gratitud</h3><span class="pm-sub">Tres razones para dar gracias hoy. Toca el número al agradecerlas.</span></div><div class="pm-list" id="pmGrat"></div><div class="pm-streak" id="pmStreak"></div></section>' +
     '<section class="pm-card pm-c5"><div class="pm-card-h"><h3>Visión del día</h3><span class="pm-sub">Lo que espero de hoy</span></div><textarea class="pm-vision" id="pmVision" aria-label="Visión del día" placeholder="Hoy espero que sea un día…"></textarea></section>' +
-    '<section class="pm-card pm-c8"><div class="pm-card-h"><h3>Lo que viene</h3><span class="pm-sub">Importante y urgente en las próximas semanas</span></div><ul class="pm-list" id="pmUp"></ul>' +
-    '<form class="pm-form" id="pmUpForm"><input class="pm-inp pm-title" id="pmUpTitle" type="text" placeholder="Nuevo recordatorio (reunión, vuelo, entrega…)" aria-label="Título" autocomplete="off"><input class="pm-inp" id="pmUpDate" type="date" aria-label="Fecha"><input class="pm-inp" id="pmUpTime" type="time" aria-label="Hora"><select class="pm-inp" id="pmUpLevel" aria-label="Prioridad"><option value="i">Importante</option><option value="u">Urgente</option></select><button class="pm-btn p" type="submit">Agregar</button></form></section>' +
+    '<section class="pm-card pm-c8"><div class="pm-card-h"><h3>Lo que viene</h3><span class="pm-sub">Importante y urgente en las próximas semanas</span></div><ul class="pm-list" id="pmUp"></ul><div class="pm-sec" id="pmHotH" hidden>Leads calientes sin tocar</div><ul class="pm-list" id="pmHot"></ul>' +
+    '<form class="pm-form" id="pmUpForm"><input class="pm-inp pm-title" id="pmUpTitle" type="text" placeholder="Nuevo recordatorio (reunión, vuelo, entrega…)" aria-label="Título" autocomplete="off"><input class="pm-inp" id="pmUpDate" type="date" aria-label="Fecha"><input class="pm-inp" id="pmUpTime" type="time" aria-label="Hora"><select class="pm-inp" id="pmUpArea" aria-label="Área"><option value="tryla">Tryla</option><option value="personal">Personal</option></select><select class="pm-inp" id="pmUpLevel" aria-label="Prioridad"><option value="i">Importante</option><option value="u">Urgente</option></select><button class="pm-btn p" type="submit">Agregar</button></form></section>' +
     '<section class="pm-card pm-c4"><div class="pm-card-h"><h3>Enfoque</h3><span class="pm-sub">Sesiones cronometradas</span></div><input class="pm-inp" id="pmLabel" type="text" placeholder="¿En qué te vas a enfocar?" aria-label="Enfoque de la sesión" autocomplete="off">' +
     '<div class="pm-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="pm-tr" cx="50" cy="50" r="44" fill="none" stroke-width="6"/><circle class="pm-pr" id="pmRing" cx="50" cy="50" r="44" fill="none" stroke-width="6" stroke-linecap="round"/></svg><div class="pm-clock"><b id="pmClock" role="timer">25:00</b><span id="pmState">Listo</span></div></div>' +
     '<div class="pm-presets" id="pmPresets"></div><div class="pm-trow"><button class="pm-btn p" id="pmStart" type="button">Iniciar</button><button class="pm-btn" id="pmReset" type="button">Reiniciar</button><button class="pm-btn g" id="pmStop" type="button">Terminar</button></div><div class="pm-today" id="pmToday"></div></section>' +
     '<section class="pm-card pm-c12"><div class="pm-card-h"><h3>Mind dump</h3><span class="pm-sub">Vacía tu cabeza: una idea o compromiso por línea. Nada se queda en el aire.</span></div>' +
-    '<div class="pm-dtop"><textarea class="pm-inp" id="pmDumpIn" placeholder="Una idea o compromiso por línea" aria-label="Mind dump"></textarea><button class="pm-btn p" id="pmDumpGo" type="button">Vaciar mente</button></div>' +
+    '<div class="pm-dtop"><textarea class="pm-inp" id="pmDumpIn" placeholder="Una idea o compromiso por línea" aria-label="Mind dump"></textarea><div style="display:flex;flex-direction:column;gap:6px"><select class="pm-inp" id="pmDumpArea" aria-label="Área"><option value="tryla">Tryla</option><option value="personal">Personal</option></select><button class="pm-btn p" id="pmDumpGo" type="button">Vaciar mente</button></div></div>' +
     '<div class="pm-dcols"><span class="pm-sub" id="pmDumpCount"></span><button class="pm-btn g" id="pmDumpClear" type="button">Limpiar los listos</button></div><ul class="pm-dlist pm-list" id="pmDump"></ul></section>' +
     '</div>';
 
@@ -98,10 +104,10 @@
   function checkBtn(on, label, fn) { var b = h("button", { class: "pm-chk", type: "button", "aria-pressed": on ? "true" : "false", "aria-label": label, onclick: fn }); b.innerHTML = CHECK; return b; }
 
   var root, state, q;
-  function fresh() { return { v: 1, updated: 0, gratitude: DEF_GRAT.slice(), gratDone: {}, visions: {}, upcoming: [], dump: [], focus: {} }; }
+  function fresh() { return { v: 1, updated: 0, view: "all", gratitude: DEF_GRAT.slice(), gratDone: {}, visions: {}, upcoming: [], dump: [], focus: {} }; }
   function norm(s) {
     var f = fresh(); if (!s || typeof s !== "object") return f;
-    var o = { v: 1, updated: +s.updated || 0 };
+    var o = { v: 1, updated: +s.updated || 0, view: s.view === "personal" || s.view === "tryla" ? s.view : "all" };
     o.gratitude = Array.isArray(s.gratitude) && s.gratitude.length === 3 ? s.gratitude.map(String) : f.gratitude;
     o.gratDone = s.gratDone && typeof s.gratDone === "object" ? s.gratDone : {};
     o.visions = s.visions && typeof s.visions === "object" ? s.visions : {};
@@ -119,6 +125,26 @@
     if (crm && crm.syncSet) crm.syncSet(KEY, v); else { try { localStorage.setItem(KEY, v); } catch (e) {} }
   }
 
+  var AREAS = [["all", "Todo"], ["personal", "Personal"], ["tryla", "Tryla"]];
+  function areaOf(it) { return it.area === "tryla" ? "tryla" : "personal"; }
+  function inView(it) { return state.view === "all" || areaOf(it) === state.view; }
+  function showCrm() { return state.view !== "personal"; }
+  function crm() { return window.TrylaCRM || {}; }
+  /* tareas abiertas del CRM con fecha: vencidas, hoy y las de las próximas 3 semanas */
+  function crmTasks() {
+    if (!showCrm() || !crm().tasks) return [];
+    var t = today();
+    return crm().tasks().filter(function (x) { return x.dueAt && diff(t, x.dueAt) <= 21; });
+  }
+  function crmHot() { return showCrm() && crm().hotUntouched ? crm().hotUntouched() : []; }
+  function renderSeg() {
+    var box = q("#pmSeg"); box.textContent = "";
+    AREAS.forEach(function (a) {
+      box.append(h("button", { type: "button", "aria-pressed": String(state.view === a[0]), onclick: function () { state.view = a[0]; save(); renderAll(); } }, a[1]));
+    });
+    var def = state.view === "personal" ? "personal" : "tryla";
+    q("#pmUpArea").value = def; q("#pmDumpArea").value = def;
+  }
   function isoWeek(d) { var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); var n = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - n); var y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y) / 86400000 + 1) / 7); }
   function renderHead() {
     var d = new Date(), hr = d.getHours();
@@ -130,8 +156,9 @@
   function stat(k, v, pct) { return h("div", { class: "pm-stat" }, h("span", { class: "pm-k" }, k), h("span", { class: "pm-v" }, v), h("div", { class: "pm-bar" }, h("i", { style: "width:" + Math.max(0, Math.min(100, pct)) + "%" }))); }
   function renderStats() {
     var t = today(), g = (state.gratDone[t] || []).filter(Boolean).length;
-    var closed = state.upcoming.concat(state.dump).filter(function (x) { return x.done && x.doneAt === t; }).length;
-    var open = state.dump.filter(function (x) { return !x.done; }).length + state.upcoming.filter(function (x) { return !x.done; }).length;
+    var mine = state.upcoming.concat(state.dump).filter(inView);
+    var closed = mine.filter(function (x) { return x.done && x.doneAt === t; }).length;
+    var open = mine.filter(function (x) { return !x.done; }).length + crmTasks().length;
     var f = state.focus[t] || { sessions: 0, min: 0 }, box = q("#pmStats"); box.textContent = "";
     box.append(stat("Gratitud", h("span", null, g + "/3"), g / 3 * 100),
       stat("Cerrado hoy", h("span", null, String(closed)), Math.min(100, closed * 20)),
@@ -172,31 +199,54 @@
   function fmtTime(t) { if (!t) return ""; var p = t.split(":"), x = +p[0]; return (x % 12 || 12) + ":" + p[1] + (x < 12 ? " a. m." : " p. m."); }
   function renderUp() {
     var ul = q("#pmUp"); ul.textContent = "";
-    var arr = state.upcoming.slice().sort(function (a, b) {
+    var items = [];
+    state.upcoming.filter(inView).forEach(function (it) { items.push({ m: it, date: it.date, time: it.time, done: !!it.done }); });
+    crmTasks().forEach(function (c) { items.push({ c: c, date: c.dueAt, time: "", done: false }); });
+    items.sort(function (a, b) {
       if (a.done !== b.done) return a.done ? 1 : -1;
       var ka = (a.date || "9999") + (a.time || ""), kb = (b.date || "9999") + (b.time || ""); return ka < kb ? -1 : ka > kb ? 1 : 0; });
-    if (!arr.length) { ul.append(h("li", { class: "pm-empty" }, "Nada a la vista. Agrega reuniones, viajes y entregas que no quieres olvidar.")); return; }
-    arr.forEach(function (it) {
-      var r = rel(it.date, it.done), dd = it.date ? new Date(it.date + "T12:00:00") : null, lv = it.level === "u" || it.level === "urgente";
+    if (!items.length) { ul.append(h("li", { class: "pm-empty" }, "Nada a la vista. Agrega reuniones, viajes y entregas que no quieres olvidar.")); }
+    items.forEach(function (e) {
+      var dd = e.date ? new Date(e.date + "T12:00:00") : null, r = rel(e.date, e.done), lv, title, tag, check, del = null, who = null;
+      if (e.m) {
+        var it = e.m; lv = it.level === "u" || it.level === "urgente"; title = it.title;
+        tag = state.view === "all" ? h("span", { class: "pm-tag" + (areaOf(it) === "tryla" ? " tr" : "") }, areaOf(it) === "tryla" ? "Tryla" : "Personal") : null;
+        check = checkBtn(!!it.done, "Marcar como hecho", function () { it.done = !it.done; it.doneAt = it.done ? today() : null; save(); renderUp(); renderStats(); });
+        del = h("button", { class: "pm-x", type: "button", "aria-label": "Borrar recordatorio", onclick: function () { state.upcoming = state.upcoming.filter(function (x) { return x !== it; }); save(); renderUp(); renderStats(); } }, "×");
+      } else {
+        var c = e.c, dd2 = diff(today(), c.dueAt); lv = dd2 <= 0; title = c.text;
+        tag = h("span", { class: "pm-tag tr" }, "CRM");
+        who = h("button", { class: "pm-link", type: "button", onclick: function () { if (crm().openClient) crm().openClient(c.clientId); } }, c.client);
+        check = checkBtn(false, "Marcar tarea del CRM como hecha", function () { if (crm().toggleTask) crm().toggleTask(c.clientId, c.id); renderUp(); renderStats(); renderHot(); });
+      }
       var meta = h("div", { class: "pm-meta" }, h("span", { class: "pm-pill " + (lv ? "u" : "i") }, lv ? "Urgente" : "Importante"),
-        h("span", { class: r.late ? "pm-late" : "" }, r.text), it.time ? h("span", null, "· " + fmtTime(it.time)) : null);
-      ul.append(h("li", { class: "pm-item" + (it.done ? " done" : "") },
-        checkBtn(!!it.done, "Marcar como hecho", function () { it.done = !it.done; it.doneAt = it.done ? today() : null; save(); renderUp(); renderStats(); }),
+        h("span", { class: r.late ? "pm-late" : "" }, r.text), e.time ? h("span", null, "· " + fmtTime(e.time)) : null, tag, who);
+      ul.append(h("li", { class: "pm-item" + (e.done ? " done" : "") }, check,
         h("div", { class: "pm-db" }, h("b", null, dd ? String(dd.getDate()) : "–"), h("span", null, dd ? MES[dd.getMonth()] : "s/f")),
-        h("div", { class: "pm-body" }, h("span", { class: "pm-t" }, it.title), meta),
-        h("button", { class: "pm-x", type: "button", "aria-label": "Borrar recordatorio", onclick: function () { state.upcoming = state.upcoming.filter(function (x) { return x !== it; }); save(); renderUp(); renderStats(); } }, "×")));
+        h("div", { class: "pm-body" }, h("span", { class: "pm-t" }, title), meta), del));
+    });
+  }
+  function renderHot() {
+    var ul = q("#pmHot"); ul.textContent = ""; var arr = crmHot();
+    q("#pmHotH").hidden = !arr.length;
+    arr.forEach(function (c) {
+      ul.append(h("li", { class: "pm-item" },
+        h("div", { class: "pm-db" }, h("b", null, String(c.days)), h("span", null, "días")),
+        h("div", { class: "pm-body" }, h("span", { class: "pm-t" }, c.name), h("div", { class: "pm-meta" }, h("span", { class: "pm-pill u" }, "Urgente"), h("span", { class: "pm-tag tr" }, "CRM"), h("span", null, "Lead caliente sin contacto"))),
+        h("button", { class: "pm-btn", type: "button", onclick: function () { if (crm().openClient) crm().openClient(c.id); } }, "Abrir")));
     });
   }
   function renderDump() {
     var ul = q("#pmDump"); ul.textContent = "";
-    var arr = state.dump.slice().sort(function (a, b) { return a.done === b.done ? 0 : a.done ? 1 : -1; });
-    var open = state.dump.filter(function (x) { return !x.done; }).length, dn = state.dump.length - open;
+    var list = state.dump.filter(inView);
+    var arr = list.slice().sort(function (a, b) { return a.done === b.done ? 0 : a.done ? 1 : -1; });
+    var open = list.filter(function (x) { return !x.done; }).length, dn = list.length - open;
     q("#pmDumpCount").textContent = open + " por resolver · " + dn + " listos"; q("#pmDumpClear").hidden = dn === 0;
     if (!arr.length) { ul.append(h("li", { class: "pm-empty", style: "grid-column:1/-1" }, "Tu mente está vacía. Escribe arriba todo lo que tengas pendiente.")); return; }
     arr.forEach(function (it) {
       ul.append(h("li", { class: "pm-item" + (it.done ? " done" : "") },
         checkBtn(!!it.done, "Marcar como hecho", function () { it.done = !it.done; it.doneAt = it.done ? today() : null; save(); renderDump(); renderStats(); }),
-        h("div", { class: "pm-body" }, h("span", { class: "pm-t" }, it.text)),
+        h("div", { class: "pm-body" }, h("span", { class: "pm-t" }, it.text), state.view === "all" ? h("span", { class: "pm-tag" + (areaOf(it) === "tryla" ? " tr" : "") }, areaOf(it) === "tryla" ? "Tryla" : "Personal") : null),
         h("button", { class: "pm-x", type: "button", "aria-label": "Borrar", onclick: function () { state.dump = state.dump.filter(function (x) { return x !== it; }); save(); renderDump(); renderStats(); } }, "×")));
     });
   }
@@ -232,7 +282,7 @@
   }
   function setTotal(min) { min = Math.max(1, Math.min(180, Math.round(+min) || 25)); T.total = min * 60; T.remaining = T.total; paintTimer(); }
 
-  function renderAll() { renderHead(); renderStats(); renderGrat(); renderVision(); renderUp(); renderDump(); paintTimer(); }
+  function renderAll() { renderSeg(); renderHead(); renderStats(); renderGrat(); renderVision(); renderUp(); renderHot(); renderDump(); paintTimer(); }
   function editing() { var a = document.activeElement; return a && root.contains(a) && (a.tagName === "INPUT" || a.tagName === "TEXTAREA"); }
 
   function init() {
@@ -243,16 +293,16 @@
     q("#pmRing").setAttribute("stroke-dasharray", C.toFixed(2));
     q("#pmUpForm").addEventListener("submit", function (e) {
       e.preventDefault(); var t = q("#pmUpTitle").value.trim(); if (!t) { q("#pmUpTitle").focus(); return; }
-      state.upcoming.push({ id: uid(), title: t, date: q("#pmUpDate").value, time: q("#pmUpTime").value, level: q("#pmUpLevel").value, done: false });
+      state.upcoming.push({ id: uid(), title: t, date: q("#pmUpDate").value, time: q("#pmUpTime").value, level: q("#pmUpLevel").value, area: q("#pmUpArea").value, done: false });
       q("#pmUpTitle").value = ""; q("#pmUpDate").value = ""; q("#pmUpTime").value = ""; save(); renderUp(); renderStats(); q("#pmUpTitle").focus();
     });
     q("#pmDumpGo").addEventListener("click", function () {
       var lines = q("#pmDumpIn").value.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
       if (!lines.length) { q("#pmDumpIn").focus(); return; }
-      lines.forEach(function (s) { state.dump.unshift({ id: uid(), text: s, done: false }); });
+      lines.forEach(function (s) { state.dump.unshift({ id: uid(), text: s, area: q("#pmDumpArea").value, done: false }); });
       q("#pmDumpIn").value = ""; save(); renderDump(); renderStats(); q("#pmDumpIn").focus();
     });
-    q("#pmDumpClear").addEventListener("click", function () { state.dump = state.dump.filter(function (x) { return !x.done; }); save(); renderDump(); renderStats(); });
+    q("#pmDumpClear").addEventListener("click", function () { state.dump = state.dump.filter(function (x) { return !(x.done && inView(x)); }); save(); renderDump(); renderStats(); });
     q("#pmVision").addEventListener("input", function (e) { state.visions[today()] = e.target.value; save(); });
     q("#pmStart").addEventListener("click", function () {
       if (T.running) { clearInterval(T.iv); T.running = false; T.remaining = Math.max(0, Math.round((T.endAt - Date.now()) / 1000)); paintTimer(); return; }
