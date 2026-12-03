@@ -4014,6 +4014,7 @@
 
     if (name === "dashboard") renderDashboard();
     if (name === "report" && window.TrylaWeeklyReport) window.TrylaWeeklyReport.render();
+    if (name === "mypanel" && window.TrylaMyPanel) window.TrylaMyPanel.render();
     if (name === "pipeline") renderPipeline();
     else document.body.classList.remove("pl-fit");
     if (name === "tasks") renderTasksTab();

@@ -11,7 +11,7 @@
 // ============================================================
 (function () {
   const cfg = window.NOVA_SUPABASE || {};
-  const KEYS = ["novaCatalogPrices", "novaClients", "novaQuotes", "novaActivityLog", "novaCustomFields", "novaSequences", "novaBlueprints", "novaWeeklyReport"];
+  const KEYS = ["novaCatalogPrices", "novaClients", "novaQuotes", "novaActivityLog", "novaCustomFields", "novaSequences", "novaBlueprints", "novaWeeklyReport", "novaMyPanel"];
 
   const configured =
     cfg.url && cfg.anonKey &&
