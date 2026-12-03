@@ -490,10 +490,18 @@
   sizePresetEl.addEventListener("change", () => {
     const size = TRAILER_SIZES.find((s) => s.id === sizePresetEl.value);
     if (!size) return;
+    // Precio de cada linea = el del catalogo del CRM (incluye ediciones guardadas); 0 si no esta en el catalogo
+    const catPrice = (name, fallback) => {
+      for (const cat of COMPONENT_CATALOG) {
+        const it = cat.items.find((i) => i.name === name);
+        if (it) return Number(it.price) || 0;
+      }
+      return fallback || 0;
+    };
     addLineItem(trEquip(`8' x ${size.length}' Food Trailer - Unidad base`), size.price);
-    size.specs.forEach((s) => addLineItem(trEquip(s), 0));
-    size.equipment.back.forEach((i) => addLineItem(trEquip(i.name), 0));
-    addLineItem(trEquip("Sistema contra incendios"), 3500);
+    size.specs.forEach((s) => addLineItem(trEquip(s), catPrice(s)));
+    size.equipment.back.forEach((i) => addLineItem(trEquip(i.name), catPrice(i.name)));
+    addLineItem(trEquip("Sistema contra incendios"), catPrice("Sistema contra incendios", 3500));
     sizePresetEl.value = "";
   });
 
