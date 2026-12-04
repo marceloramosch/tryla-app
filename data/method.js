@@ -104,7 +104,7 @@ window.TRYLA_METHOD = {
       conversion: 0.95,
     },
     "Pagado": {
-      llegan: "Son los que ya pagaron y efectivamente el equipo contable valido el pago.",
+      llegan: "Son los que ya pagaron (el anticipo o el total) y efectivamente el equipo contable valido el pago. Si todavia les falta por pagar, su tarjeta muestra el invoice y el saldo.",
       responsable: "Closer",
       entregables: "Recibo de pago · Accesos a la herramienta · Contactos del KAM · Enlace de referido",
       recibimos: "Dinero · Evaluacion NPS",

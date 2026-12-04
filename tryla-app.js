@@ -642,6 +642,26 @@
     return !!(q && q.invoiceCreated);
   }
 
+  // Figuras de un invoice: total de la venta, pagado (deposito + abonos) y saldo (mismas cuentas que la pestana Invoices)
+  function invoiceFigures(q) {
+    const t = quoteTotals(q);
+    const pagado = t.deposito + (q.payments || []).reduce((s, p) => s + (parseFloat(p.monto) || 0), 0);
+    return { total: t.subtotal, pagado, saldo: t.subtotal - pagado };
+  }
+  // Invoices de un cliente (mas reciente primero) con sus figuras
+  function clientInvoices(c) {
+    return quotes
+      .filter((q) => q.clientId === c.id && isInvoice(q))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .map((q) => Object.assign({ q }, invoiceFigures(q)));
+  }
+  // Estado de cobro de un cliente: "sin" (no hay invoice), "saldo" (le falta pagar) o "liquidado"
+  function clientPayState(c) {
+    const inv = clientInvoices(c);
+    if (!inv.length) return "sin";
+    return inv.some((i) => i.saldo > 0.005) ? "saldo" : "liquidado";
+  }
+
   function paymentsTotal() {
     return payments.reduce((sum, p) => sum + (parseFloat(p.monto) || 0), 0);
   }
@@ -2149,8 +2169,9 @@
     if (!list.length) return `<div style="font-size:12px; color:var(--text2);">Sin cotizaciones todavia</div>`;
     return list
       .map((q) => {
-        const meta = [q.fecha || "", isInvoice(q) ? "Invoice" : q.status || ""].filter(Boolean).join(" · ");
-        return `<button type="button" class="ld-quote-item" data-qid="${escapeHtml(q.id)}">
+        let meta = [q.fecha || "", isInvoice(q) ? "Invoice" : q.status || ""].filter(Boolean).join(" · ");
+        if (isInvoice(q)) { const f = invoiceFigures(q); meta += f.total > 0 && f.saldo <= 0.005 ? " · Liquidado" : " · Saldo " + formatMoney(Math.max(0, f.saldo)); }
+        return `<button type="button" class="ld-quote-item" data-qid="${escapeHtml(q.id)}" data-qmode="${isInvoice(q) ? "invoice" : "quote"}">
           <span class="lq-main"><span class="lq-num">${escapeHtml(q.number || "(sin no.)")}</span><span class="lq-meta">${escapeHtml(meta)}</span></span>
           <span class="lq-total">${formatMoney(quoteTotals(q).subtotal)}</span>
           <span class="lq-view">Ver</span>
@@ -2159,6 +2180,7 @@
       .join("");
   }
   let qvQuoteId = null;
+  let qvMode = "quote"; // "quote" | "invoice"
   function quoteDocHtmlFor(q) {
     return quoteDocHtml({
       idioma: q.idioma || "es",
@@ -2173,19 +2195,41 @@
       subtotal: quoteTotals(q).subtotal,
     });
   }
-  function openQuoteView(id) {
+  function openQuoteView(id, mode) {
     const q = quotes.find((x) => x.id === id);
     if (!q) return;
     qvQuoteId = id;
-    document.getElementById("qvTitle").textContent = docTitleFor("Quote", q.cliente) + (q.number ? ` · ${q.number}` : "");
-    document.getElementById("qvDoc").innerHTML = quoteDocHtmlFor(q);
+    qvMode = mode === "invoice" && isInvoice(q) ? "invoice" : "quote";
+    const inv = qvMode === "invoice";
+    document.getElementById("qvTitle").textContent = docTitleFor(inv ? "Invoice" : "Quote", q.cliente) + (q.number ? ` · ${q.number}` : "");
+    const editBtn = document.getElementById("qvEdit");
+    if (editBtn) editBtn.textContent = inv ? "Registrar pago" : "Editar en Cotizador";
+    document.getElementById("qvDoc").innerHTML = `<div class="qv-fit">${inv ? invoiceDocHtml(q) : quoteDocHtmlFor(q)}</div>`;
+    fitQuoteViewDoc();
     document.getElementById("qvDoc").scrollTop = 0;
     const view = document.getElementById("quoteView");
     view.classList.add("open");
     view.setAttribute("aria-hidden", "false");
     document.getElementById("quoteViewBackdrop").classList.add("open");
   }
+  // Movil: el documento del visor se reduce al ancho de la pantalla (igual que la vista previa)
+  function fitQuoteViewDoc() {
+    const host = document.getElementById("qvDoc");
+    const fit = host && host.querySelector(".qv-fit");
+    if (!fit) return;
+    if (window.innerWidth <= 600) {
+      const DESIGN_W = 660;
+      const cs = getComputedStyle(host);
+      const avail = Math.max(240, host.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0));
+      fit.style.width = DESIGN_W + "px";
+      fit.style.zoom = String(Math.min(1, avail / DESIGN_W));
+    } else {
+      fit.style.width = ""; fit.style.zoom = "";
+    }
+  }
+  window.addEventListener("resize", fitQuoteViewDoc);
   function closeQuoteView() {
+    qvMode = "quote";
     qvQuoteId = null;
     const view = document.getElementById("quoteView");
     if (!view) return;
@@ -2322,7 +2366,7 @@
       showCallOutcomePopover(body.querySelector(".ld-call"), c);
     });
     body.querySelectorAll(".ld-quote-item").forEach((btn) => {
-      btn.addEventListener("click", () => openQuoteView(btn.dataset.qid));
+      btn.addEventListener("click", () => openQuoteView(btn.dataset.qid, btn.dataset.qmode));
     });
     body.querySelector(".ld-email").addEventListener("click", () => {
       const subject = prompt(`Asunto del correo enviado a "${c.name}" (opcional):`, "");
@@ -2357,6 +2401,68 @@
       drawer.setAttribute("aria-hidden", "true");
     }
     if (backdrop) backdrop.classList.remove("open");
+  }
+
+  // Bloque de cobro de las tarjetas de Closed: invoice, pagado, saldo y accesos rapidos
+  function buildClosedPayBlock(c) {
+    const wrap = document.createElement("div");
+    wrap.className = "pc-pay";
+    const stop = (el) => { ["click", "mousedown", "dragstart"].forEach((ev) => el.addEventListener(ev, (e) => e.stopPropagation())); };
+    const invs = clientInvoices(c);
+    if (!invs.length) {
+      const lastQ = quotes.filter((q) => q.clientId === c.id).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+      wrap.classList.add("none");
+      wrap.innerHTML = `<div class="pc-pay-head"><span class="pc-pay-title">&#129534; Sin invoice</span></div>
+        <div class="pc-pay-note">${lastQ ? `Tiene la cotizacion ${escapeHtml(lastQ.number || "")}. Conviertela en invoice para llevar sus pagos.` : "Todavia no tiene cotizacion. Haz una y conviertela en invoice para llevar sus pagos."}</div>
+        <div class="pc-pay-btns"><button type="button" class="pc-pay-make">${lastQ ? "Crear invoice" : "Hacer cotizacion"}</button></div>`;
+      wrap.querySelector(".pc-pay-make").addEventListener("click", () => {
+        if (lastQ) {
+          convertQuoteToInvoice(lastQ.id);
+          switchTab("invoices");
+          invActivePanel.scrollIntoView({ behavior: "smooth", block: "center" });
+        } else {
+          switchTab("quote");
+          fClientSelect.value = c.id;
+          fClientSelect.dispatchEvent(new Event("change"));
+        }
+      });
+      stop(wrap);
+      return wrap;
+    }
+    invs.slice(0, 3).forEach(({ q, total, pagado, saldo }) => {
+      const paid = total > 0 && saldo <= 0.005;
+      const cls = paid ? "paid" : pagado > 0 ? "due" : "none";
+      const label = paid ? "Liquidado" : pagado > 0 ? "Con saldo" : "Sin pagos";
+      const pct = total > 0 ? Math.max(0, Math.min(100, Math.round((pagado / total) * 100))) : 0;
+      const sec = document.createElement("div");
+      sec.className = "pc-pay-inv " + cls;
+      sec.innerHTML = `
+        <div class="pc-pay-head"><span class="pc-pay-title">&#129534; <span>Invoice</span> ${escapeHtml(q.number || "")}</span><span class="pc-pay-badge ${cls}">${label}</span></div>
+        <div class="pc-pay-barrow"><div class="pc-pay-bar" role="img" aria-label="${pct}%"><i style="width:${pct}%"></i></div><b>${pct}%</b></div>
+        <div class="pc-pay-line"><span>Pagado</span><b>${formatMoney(pagado)} / ${formatMoney(total)}</b></div>
+        <div class="pc-pay-bal"><span>Saldo</span><b>${paid ? "$0.00" : formatMoney(Math.max(0, saldo))}</b></div>
+        <div class="pc-pay-btns"><button type="button" class="pc-pay-view">Ver invoice</button><button type="button" class="pc-pay-add">+ Pago</button></div>`;
+      sec.querySelector(".pc-pay-view").addEventListener("click", () => openQuoteView(q.id, "invoice"));
+      sec.querySelector(".pc-pay-add").addEventListener("click", () => goRegisterPayment(q.id));
+      wrap.appendChild(sec);
+    });
+    if (invs.length > 3) {
+      const more = document.createElement("div");
+      more.className = "pc-pay-note";
+      more.textContent = `+${invs.length - 3} invoice${invs.length - 3 === 1 ? "" : "s"} mas en la pestana Invoices`;
+      wrap.appendChild(more);
+    }
+    stop(wrap);
+    return wrap;
+  }
+  // Lleva a la pestana Invoices con ese invoice abierto y el campo de monto listo
+  function goRegisterPayment(quoteId) {
+    closeLeadDrawer();
+    closeQuoteView();
+    switchTab("invoices");
+    loadActiveInvoice(quoteId);
+    invActivePanel.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => { try { payMonto.focus(); payMonto.select(); } catch (e) { /* sin foco */ } }, 400);
   }
 
   function buildPipelineCard(c) {
@@ -2417,6 +2523,11 @@
         <button type="button" class="pc-delete" title="${c.status === "Trash" ? "Eliminar definitivamente" : "Mandar a Trash"}">🗑</button>
       </div>
     `;
+
+    if ((c.status || "Cold") === "Closed") {
+      const foot = card.querySelector(".pc-foot");
+      if (foot) foot.before(buildClosedPayBlock(c));
+    }
 
     const moveSelect = card.querySelector(".pc-move");
     PIPELINE_STAGES.forEach((s) => {
@@ -2778,7 +2889,7 @@
           ${o.canCollapse ? '<button type="button" class="pc-expand on" title="Plegar las sub-etapas en una sola columna">&#8646;</button>' : ""}
           <span class="pipeline-col-count${over ? " over" : ""}" title="${over ? "Pasaste el maximo de negocios de esta etapa" : "Leads"}">${o.list.length}${maxN ? "/" + maxN : ""}</span>
         </div>
-        <div class="pipeline-col-value">${o.value > 0 ? formatMoney(o.value) : ""}</div>
+        <div class="pipeline-col-value">${o.valueHtml != null ? o.valueHtml : o.value > 0 ? formatMoney(o.value) : ""}</div>
         <div class="pc-rules-panel${subsRulesOpen[o.key] ? " open" : ""}">${hasInfo ? rulesHtml(o.infoKeys) : ""}</div>
         <div class="pipeline-col-body"></div>
       `;
@@ -2818,6 +2929,35 @@
       const ruleKey = (sb) => (sb === "__base" ? baseDef.rules : sb);
       const subKey = (c) => clientSub(c) || "__base";
       const infoKeys = METHOD.info && METHOD.info[stage] ? METHOD.info[stage] : subs.map(ruleKey);
+      if (stage === "Closed") {
+        // Closed = ya pago (anticipo o total): se ve el cobro de cada invoice y cuanto falta por cobrar
+        const view = viewOf("Closed");
+        const state = new Map(stageClients.map((c) => [c.id, clientPayState(c)]));
+        const countOf = (k) => stageClients.filter((c) => state.get(c.id) === k).length;
+        const chips = document.createElement("div");
+        chips.className = "pc-chips";
+        const addChip = (label, key, title) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "pc-chip" + ((view.filter || null) === key ? " on" : "");
+          b.textContent = label;
+          if (title) b.title = title;
+          b.addEventListener("click", () => { view.filter = view.filter === key ? null : key; plAnim = "filter"; plAnimStage = stage; saveViews(); renderPipeline(); });
+          chips.appendChild(b);
+        };
+        addChip(`Todos ${stageClients.length}`, null);
+        addChip(`Con saldo ${countOf("saldo")}`, "saldo", "Les falta por pagar");
+        addChip(`Liquidados ${countOf("liquidado")}`, "liquidado", "Ya pagaron todo");
+        if (countOf("sin")) addChip(`Sin invoice ${countOf("sin")}`, "sin", "Cerrados que todavia no tienen invoice");
+        const shown = view.filter ? stageClients.filter((c) => state.get(c.id) === view.filter) : stageClients;
+        let tot = 0, paid = 0, due = 0, n = 0;
+        stageClients.forEach((c) => clientInvoices(c).forEach((i) => { tot += i.total; paid += i.pagado; due += Math.max(0, i.saldo); n++; }));
+        const valueHtml = n
+          ? `<span class="pc-bal-main" title="Suma de los saldos de los invoices de esta columna"><span>Por cobrar</span> <b>${formatMoney(due)}</b></span><span class="pc-bal-sub"><span>Cobrado</span> ${formatMoney(paid)} / ${formatMoney(tot)}</span>`
+          : "";
+        board.appendChild(makeCol({ stage, title: stage, key: stage, list: shown, value: 0, valueHtml, chips, infoKeys }));
+        return;
+      }
       if (!subs.length) {
         board.appendChild(makeCol({ stage, title: stage, key: stage, list: stageClients, value: sumValue(stageClients), infoKeys }));
         return;
@@ -3655,8 +3795,8 @@
 
   // ===== Generar invoice / estado de cuenta =====
   // q = objeto cotizacion. Lee todo del objeto (no del formulario del Cotizador).
-  function buildInvoice(q) {
-    if (!q) return false;
+  // HTML del documento invoice (se usa en la vista previa de Invoices y en el visor del Pipeline)
+  function invoiceDocHtml(q) {
     const t = I18N[q.idioma] || I18N.es;
     const totals = quoteTotals(q);
     const subtotal = totals.subtotal;
@@ -3704,7 +3844,7 @@
       ? `<div class="doc-section">${t.notesTitle}</div><ul class="doc-list">${specLines}</ul>`
       : "";
 
-    previewDoc.innerHTML = `
+    return `
       <div class="doc-header">
         <img src="../assets/tryla_logo.png" alt="Tryla">
         <h1>TRYLA<span style="font-size:0.4em;vertical-align:super;">&reg;</span></h1>
@@ -3749,6 +3889,11 @@
         <b>Tryla</b> &middot; ${t.companyAddress} &middot; ${t.finConfidential} &middot; ${t.invPageLabel(q.cliente)}
       </div>
     `;
+  }
+
+  function buildInvoice(q) {
+    if (!q) return false;
+    previewDoc.innerHTML = invoiceDocHtml(q);
     currentDocTitle = docTitleFor("Invoice", q.cliente);
     previewWrap.classList.add("show");
     return true;
@@ -4543,6 +4688,7 @@
     qvEditBtn.addEventListener("click", () => {
       const id = qvQuoteId;
       if (!id) return;
+      if (qvMode === "invoice") { goRegisterPayment(id); return; }
       closeQuoteView();
       closeLeadDrawer();
       loadQuote(id);
@@ -4554,6 +4700,11 @@
       const q = quotes.find((x) => x.id === qvQuoteId);
       if (!q) return;
       // La impresion usa el documento compartido (#previewDoc), el resto de la pagina se oculta
+      if (qvMode === "invoice") {
+        previewDoc.innerHTML = invoiceDocHtml(q);
+        printWithTitle(docTitleFor("Invoice", q.cliente));
+        return;
+      }
       previewDoc.innerHTML = quoteDocHtmlFor(q);
       printWithTitle(docTitleFor("Quote", q.cliente));
     });
