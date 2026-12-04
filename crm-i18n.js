@@ -119,7 +119,7 @@
     "Sin resultados para tu busqueda": "No results for your search", "Sin saldos pendientes": "No outstanding balances",
     "Sin secuencias guardadas todavia": "No saved sequences yet", "Sin tareas todavia": "No tasks yet",
     "Telefono / contacto": "Phone / contact", "Valor en pipeline": "Pipeline value", "Valor:": "Value:", "Ver Exhibit C": "View Exhibit C",
-    "Ver invoice": "View invoice", "dias": "days",
+    "Ver invoice": "View invoice", "Con saldo": "Balance due", "Liquidado": "Paid in full", "Sin pagos": "No payments", "Sin invoice": "No invoice", "Crear invoice": "Create invoice", "Hacer cotizacion": "Make a quote", "+ Pago": "+ Payment", "Por cobrar": "To collect", "Cobrado": "Collected", "Invoice": "Invoice", "dias": "days",
     "✅ Contestó": "✅ Answered", "✉️ Registrar correo": "✉️ Log email", "🏦 Financiamiento": "🏦 Financing", "📝 Dejar nota": "📝 Leave note",
     "📞 Llamar": "📞 Call", "📞 Registrar llamada": "📞 Log call", "📬 Buzón": "📬 Voicemail", "🔇 No contestó": "🔇 No answer",
     "🧾 Hacer cotizacion": "🧾 Make quote",

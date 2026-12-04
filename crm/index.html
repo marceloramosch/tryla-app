@@ -18,7 +18,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Tryla CRM">
-<link rel="stylesheet" href="../location-intel.css?v=20261204a">
+<link rel="stylesheet" href="../location-intel.css?v=20261204b">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <style>
   @font-face{font-family:'Unbounded';src:url('../fonts/unbounded-800.woff2') format('woff2');font-weight:800;font-display:swap;}
@@ -454,7 +454,7 @@
     background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; }
   :root[data-theme="dark"] .bp-top{ background:var(--panel); }
   :root[data-theme="dark"] .bp-pitem{ background:var(--bg); color:var(--text); }
-  .bp-toast{ position:fixed; left:50%; bottom:calc(76px + env(safe-area-inset-bottom, 0px)); transform:translate(-50%, 16px); opacity:0; pointer-events:none; z-index:9000; display:flex; gap:12px; align-items:center; max-width:calc(100vw - 28px); padding:10px 12px 10px 16px; border-radius:999px; background:rgba(6,3,141,.95); color:#fff; font:600 13px Barlow,Arial,sans-serif; box-shadow:0 8px 24px rgba(6,3,141,.4); transition:opacity .2s ease, transform .2s ease; }
+  .bp-toast{ position:fixed; left:50%; bottom:calc(76px + env(safe-area-inset-bottom, 0px)); transform:translate(-50%, 16px); opacity:0; pointer-events:none; z-index:48; display:flex; gap:12px; align-items:center; max-width:calc(100vw - 28px); padding:10px 12px 10px 16px; border-radius:999px; background:rgba(6,3,141,.95); color:#fff; font:600 13px Barlow,Arial,sans-serif; box-shadow:0 8px 24px rgba(6,3,141,.4); transition:opacity .2s ease, transform .2s ease; }
   .bp-toast.show{ opacity:1; transform:translate(-50%, 0); pointer-events:auto; }
   .bp-toast button{ border:1px solid rgba(255,255,255,.7); background:transparent; color:#fff; border-radius:999px; padding:6px 12px; font:inherit; font-size:12px; cursor:pointer; white-space:nowrap; }
   @media (max-width:600px){
@@ -785,6 +785,43 @@
   .pc-meta{ font-size:11px; color:var(--text2); margin-bottom:4px; }
   .pc-date{ font-size:10px; color:var(--text2); opacity:.75; margin-bottom:4px; }
   .pc-value{ font-size:13px; font-weight:800; color:var(--blue); margin-bottom:6px; }
+  /* Tarjetas de Closed: invoice, pagado y saldo */
+  .pc-pay{ margin:6px 0 4px; display:flex; flex-direction:column; gap:6px; }
+  .pc-pay-inv, .pc-pay.none{ border:1px solid var(--border); border-radius:10px; padding:8px 9px; background:var(--light); display:flex; flex-direction:column; gap:4px; }
+  .pc-pay.none{ border-style:dashed; }
+  :root[data-theme="dark"] .pc-pay-inv, :root[data-theme="dark"] .pc-pay.none{ background:var(--bg); }
+  .pc-pay-head{ display:flex; align-items:center; justify-content:space-between; gap:6px; }
+  .pc-pay-title{ font-size:11.5px; font-weight:800; color:var(--text); }
+  .pc-pay-badge{ font-size:9.5px; font-weight:800; padding:2px 8px; border-radius:999px; white-space:nowrap; text-transform:uppercase; letter-spacing:.3px; }
+  .pc-pay-badge.due{ background:#FFE9C7; color:#8A4B00; }
+  .pc-pay-badge.paid{ background:#DDF4E4; color:#1e7a3c; }
+  .pc-pay-badge.none{ background:var(--border); color:var(--text2); }
+  :root[data-theme="dark"] .pc-pay-badge.due{ background:rgba(242,153,74,.2); color:#FFC27A; }
+  :root[data-theme="dark"] .pc-pay-badge.paid{ background:#173A24; color:#6FE39A; }
+  .pc-pay-barrow{ display:flex; align-items:center; gap:6px; }
+  .pc-pay-barrow .pc-pay-bar{ flex:1; }
+  .pc-pay-barrow b{ font-size:10px; font-weight:800; color:var(--text2); min-width:26px; text-align:right; }
+  .pc-pay-bar{ height:6px; border-radius:99px; background:var(--border); overflow:hidden; }
+  .pc-pay-bar i{ display:block; height:100%; border-radius:99px; background:#F2994A; }
+  .pc-pay-inv.paid .pc-pay-bar i{ background:#2FB561; }
+  .pc-pay-line{ display:flex; justify-content:space-between; gap:6px; font-size:10.5px; color:var(--text2); }
+  .pc-pay-line b{ font-weight:700; color:var(--text); }
+  .pc-pay-bal{ display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
+  .pc-pay-bal span{ font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.5px; color:var(--text2); }
+  .pc-pay-bal b{ font-size:15px; font-weight:800; color:#B25E00; }
+  .pc-pay-inv.paid .pc-pay-bal b{ color:#1e7a3c; }
+  :root[data-theme="dark"] .pc-pay-bal b{ color:#FFB45E; }
+  :root[data-theme="dark"] .pc-pay-inv.paid .pc-pay-bal b{ color:#6FE39A; }
+  .pc-pay-note{ font-size:11px; line-height:1.35; color:var(--text2); }
+  .pc-pay-btns{ display:flex; gap:6px; margin-top:2px; }
+  .pc-pay-btns button{ flex:1; border:1px solid var(--blue); background:var(--panel); color:var(--blue); border-radius:8px; padding:5px 6px; font:inherit; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  .pc-pay-btns button:hover{ background:var(--blue); color:#fff; }
+  .pc-bal-main{ display:block; font-size:12.5px; font-weight:800; color:#B25E00; }
+  .pc-bal-main b{ font-weight:800; }
+  .pc-bal-sub{ display:block; font-size:10.5px; font-weight:600; color:var(--text2); margin-top:1px; }
+  :root[data-theme="dark"] .pc-bal-main{ color:#FFB45E; }
+  @media (max-width:600px){ .pc-pay-btns button{ min-height:38px; font-size:12px; } .pc-pay-title{ font-size:12.5px; } .pc-pay-bal b{ font-size:17px; } }
+
   .pc-finance{
     display:flex; align-items:center; gap:6px; background:#F1EBFF; border:1px solid #D9CCFF;
     border-radius:8px; padding:5px 8px; margin:2px 0 6px;
@@ -2472,24 +2509,24 @@
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0" integrity="sha384-UagCvVPT5XXA0Hx+nJYUAGBFseHT9zBgpJMSebsAxl9lciTwbT+39j5VfRjdP5Tp" crossorigin="anonymous"></script>
-<script src="../supabase-config.js?v=20261204a"></script>
-<script src="../cloud-store.js?v=20261204a"></script>
-<script src="../sites-store.js?v=20261204a"></script>
-<script src="../shared-quotes-store.js?v=20261204a"></script>
-<script src="../client-portal-store.js?v=20261204a"></script>
-<script src="../sites-builder.js?v=20261204a"></script>
-<script src="../data/trailers.js?v=20261204a"></script>
-<script src="../data/components.js?v=20261204a"></script>
-<script src="../blueprint-data.js?v=20261204a"></script>
-<script src="../blueprints.js?v=20261204a"></script>
-<script src="../weekly-report.js?v=20261204a"></script>
-<script src="../my-panel.js?v=20261204a"></script>
-<script src="../crm-i18n.js?v=20261204a"></script>
-<script src="../data/equipment-i18n.js?v=20261204a"></script>
-<script src="../data/method.js?v=20261204a"></script>
-<script src="../tryla-app.js?v=20261204a"></script>
+<script src="../supabase-config.js?v=20261204b"></script>
+<script src="../cloud-store.js?v=20261204b"></script>
+<script src="../sites-store.js?v=20261204b"></script>
+<script src="../shared-quotes-store.js?v=20261204b"></script>
+<script src="../client-portal-store.js?v=20261204b"></script>
+<script src="../sites-builder.js?v=20261204b"></script>
+<script src="../data/trailers.js?v=20261204b"></script>
+<script src="../data/components.js?v=20261204b"></script>
+<script src="../blueprint-data.js?v=20261204b"></script>
+<script src="../blueprints.js?v=20261204b"></script>
+<script src="../weekly-report.js?v=20261204b"></script>
+<script src="../my-panel.js?v=20261204b"></script>
+<script src="../crm-i18n.js?v=20261204b"></script>
+<script src="../data/equipment-i18n.js?v=20261204b"></script>
+<script src="../data/method.js?v=20261204b"></script>
+<script src="../tryla-app.js?v=20261204b"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-<script src="../location-intel.js?v=20261204a"></script>
+<script src="../location-intel.js?v=20261204b"></script>
 <script>
   // Registra el service worker para que el CRM se pueda instalar como app
   // (icono en pantalla de inicio, abre sin barra del navegador, carga al instante).
