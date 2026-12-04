@@ -69,3 +69,9 @@ were extracted from thetryla.com's own `@font-face` declarations).
   leaflet 1.9.4.
 - Use `crypto.getRandomValues` (never `Math.random`) for ids/tokens that grant access.
 - CSV export neutralizes cells starting with `= + - @` (`csvEscape`).
+
+## Deploy del CRM (cache)
+
+- El hosting deja JS/CSS en cache del navegador hasta 4 horas. En `crm/index.html` los scripts y el CSS propios
+  llevan `?v=AAAAMMDDx`: **al cambiar cualquier JS/CSS del CRM, subir ese valor en todos** (buscar `?v=`), para que
+  el HTML nuevo y el JS nuevo lleguen juntos. El service worker (`crm/sw.js`) tambien revalida (`cache: "no-cache"`).
