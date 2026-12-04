@@ -1473,6 +1473,8 @@
       const input = document.getElementById(`cf_${f.id}`);
       if (input) input.value = (c.customFields && c.customFields[f.id]) || "";
     });
+    const newClientPanel = document.getElementById("newClientPanel");
+    if (newClientPanel) newClientPanel.classList.add("open");
     btnAddClient.textContent = "Guardar cambios";
     btnCancelEditClient.style.display = "inline-block";
     document.getElementById("cNombre").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -3294,13 +3296,32 @@
     updateTotals();
   }
 
+  // Movil: la vista previa del documento se reduce al ancho de la pantalla (zoom) en vez de aplastar las tablas
+  function fitPreviewDoc() {
+    const doc = document.getElementById("previewDoc");
+    if (!doc) return;
+    if (window.innerWidth <= 600) {
+      const DESIGN_W = 660;
+      const avail = Math.max(260, previewWrap.clientWidth || (window.innerWidth - 28));
+      doc.style.width = DESIGN_W + "px";
+      doc.style.maxWidth = "none";
+      doc.style.margin = "0";
+      doc.style.zoom = String(Math.min(1, avail / DESIGN_W));
+    } else {
+      doc.style.width = ""; doc.style.maxWidth = ""; doc.style.margin = ""; doc.style.zoom = "";
+    }
+  }
+  window.addEventListener("resize", fitPreviewDoc);
+  new MutationObserver(fitPreviewDoc).observe(previewWrap, { attributes: true, attributeFilter: ["class"] });
+  fitPreviewDoc();
+
   // Aviso corto que no interrumpe (para guardados automaticos)
   function quickToast(msg) {
     let t = document.getElementById("quickToast");
     if (!t) {
       t = document.createElement("div");
       t.id = "quickToast";
-      t.style.cssText = "position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(12px);background:rgba(6,3,141,.92);color:#fff;padding:9px 16px;border-radius:999px;font:600 13px Barlow,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);opacity:0;transition:opacity .25s ease, transform .25s ease;z-index:99999;pointer-events:none;";
+      t.style.cssText = "position:fixed;left:50%;bottom:" + (window.innerWidth <= 600 ? "calc(76px + env(safe-area-inset-bottom, 0px))" : "28px") + ";transform:translateX(-50%) translateY(12px);background:rgba(6,3,141,.92);color:#fff;padding:9px 16px;border-radius:999px;font:600 13px Barlow,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);opacity:0;transition:opacity .25s ease, transform .25s ease;z-index:99999;pointer-events:none;";
       document.body.appendChild(t);
     }
     t.textContent = msg;
@@ -4274,6 +4295,45 @@
     });
   })();
 
+
+  // Movil: las tablas del CRM (clientes, cotizaciones, invoices...) se ven como tarjetas; cada celda
+  // lleva el titulo de su columna (data-label) tomado del encabezado, tambien al cambiar de idioma.
+  (function wireCardTables() {
+    document.querySelectorAll("table.crm-cards").forEach((table) => {
+      const tbody = table.tBodies[0];
+      if (!tbody) return;
+      const titleCol = parseInt(table.dataset.titleCol || "-1", 10);
+      const run = () => {
+        const heads = Array.from(table.querySelectorAll("thead tr:first-child th")).map((th) => th.textContent.replace(/[^\p{L}\p{N}\s./%()-]/gu, "").trim());
+        Array.from(tbody.rows).forEach((tr) => {
+          Array.from(tr.cells).forEach((td, i) => {
+            if (td.colSpan > 1) return;
+            td.setAttribute("data-label", heads[i] || "");
+            td.classList.toggle("cell-title", i === titleCol);
+            td.classList.toggle("cell-wide", i !== titleCol && !td.querySelector("select,button,input") && (td.textContent || "").trim().length > 26);
+          });
+        });
+      };
+      new MutationObserver(run).observe(tbody, { childList: true });
+      if (table.tHead) new MutationObserver(run).observe(table.tHead, { subtree: true, childList: true, characterData: true });
+      run();
+    });
+    // Paneles plegables en movil (el CSS solo los pliega en pantallas chicas)
+    document.addEventListener("click", (e) => {
+      const h = e.target.closest(".m-collapsible > h2");
+      if (h) h.parentElement.classList.toggle("open");
+    });
+    // Botones "Filtros" de las barras plegables en movil
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest(".tb-more-btn");
+      if (!b) return;
+      const row = b.closest(".field-row.tb");
+      if (!row) return;
+      const open = row.classList.toggle("tb-open");
+      b.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  })();
+
   // Catalogo plegable en movil (el CSS solo lo oculta en pantallas chicas)
   (function wireCatalogToggle() {
     const panel = document.getElementById("catalogPanel");
@@ -4363,6 +4423,30 @@
     });
   }
   pipelineSearch.addEventListener("input", renderPipeline);
+
+  // Movil: el boton "Filtros" despliega/pliega el resto de filtros; la insignia cuenta los que estan activos
+  const pipelineMoreBtn = document.getElementById("pipelineMoreBtn");
+  function updatePipelineFilterBadge() {
+    const badge = document.getElementById("pipelineMoreBadge");
+    if (!badge) return;
+    const val = (id) => { const el = document.getElementById(id); return el ? el.value : ""; };
+    const n = [val("pipelineScope") !== "main", val("pipelinePeriod") !== "", val("pipelineQuote") !== "",
+      val("pipelineDateFrom") !== "", val("pipelineDateTo") !== "", val("pipelineAssigneeFilter") !== "", pipelineMyLeadsOnly].filter(Boolean).length;
+    badge.textContent = String(n);
+    badge.hidden = n === 0;
+  }
+  if (pipelineMoreBtn) {
+    pipelineMoreBtn.addEventListener("click", () => {
+      const tb = document.getElementById("pipelineToolbar");
+      const open = tb.classList.toggle("pl-open");
+      pipelineMoreBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    ["pipelineScope", "pipelinePeriod", "pipelineQuote", "pipelineDateFrom", "pipelineDateTo", "pipelineAssigneeFilter", "pipelineMyLeads", "pipelineDateClear"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener(id === "pipelineMyLeads" || id === "pipelineDateClear" ? "click" : "change", () => setTimeout(updatePipelineFilterBadge, 0));
+    });
+    updatePipelineFilterBadge();
+  }
   pipelineDateFrom.addEventListener("change", renderPipeline);
   pipelineDateTo.addEventListener("change", renderPipeline);
   if (pipelineAssigneeFilter) pipelineAssigneeFilter.addEventListener("change", renderPipeline);

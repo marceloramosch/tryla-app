@@ -364,7 +364,17 @@
     if (snapOn && Math.abs(bft) < 0.3) bft = 0;
     o.view = view; o.xft = xft; o.bft = bft;
   }
-  var drag = null;
+  var drag = null, lp = null;
+  function clearLP() { if (lp) { clearTimeout(lp.t); lp = null; } }
+  function armTouchDrag(e) {
+    // En tactil, la pieza solo se arrastra tras mantener presionado ~0.25 s; un deslizamiento rapido desplaza la pagina
+    if (e.pointerType !== "touch" || !drag) return;
+    drag.pend = true;
+    clearLP();
+    lp = { x: e.clientX, y: e.clientY, t: setTimeout(function () {
+      if (drag && drag.pend) { drag.pend = false; drag.armed = true; try { if (navigator.vibrate) navigator.vibrate(12); } catch (x) { /* sin vibracion */ } draw(); }
+    }, 250) };
+  }
   function onDown(e) {
     var svg = document.getElementById("bpSvg"); if (!svg || !svg.contains(e.target)) return;
     if (e.button !== 0) return;
@@ -392,11 +402,13 @@
       selId = obj.id;
       var bb = bboxOf(obj, L);
       drag = { mode: "move", o: obj, sx: p.x, sy: p.y, bx: bb.x, by: bb.y, moved: false, copy: JSON.stringify(obj) };
+      armTouchDrag(e);
       draw(); e.preventDefault();
     } else { selId = null; draw(); }
   }
   function onMove(e) {
     if (!drag) return;
+    if (drag.pend) { if (!lp || Math.abs(e.clientX - lp.x) + Math.abs(e.clientY - lp.y) > 10) { clearLP(); drag = null; } return; }
     var p = ptr(e), L = layout(doc), o = drag.o, dx = p.x - drag.sx, dy = p.y - drag.sy;
     if (drag.mode === "draw") {
       if (o.t === "path") o.pts.push([p.x, p.y]);
@@ -429,8 +441,10 @@
     draw();
   }
   function onUp() {
+    clearLP();
     if (!drag) return;
     var d = drag; drag = null;
+    if (d.pend) { draw(); return; }
     if (d.mode === "draw") {
       var o = d.o;
       var tiny = (o.t === "rect" || o.t === "ellipse") ? (Math.abs(o.w) < 6 && Math.abs(o.h) < 6) : o.t === "line" ? (Math.abs(o.x2 - o.x1) + Math.abs(o.y2 - o.y1) < 6) : o.pts && o.pts.length < 2;
@@ -466,6 +480,16 @@
       else { o.x += dx; o.y += dy; }
       commit(); e.preventDefault();
     }
+  }
+  // Mover la pieza seleccionada con botones (celular): 1/4 de pie en piezas, 12 unidades en dibujos
+  function nudge(dir) {
+    var o = selId ? byId(selId) : null; if (!o) return;
+    var dx = dir === "l" ? -1 : dir === "r" ? 1 : 0, dy = dir === "u" ? -1 : dir === "d" ? 1 : 0;
+    if (o.t === "comp" || o.t === "fss") { o.xft = Math.round((o.xft + dx * 0.25) * 100) / 100; o.bft = Math.round((o.bft - dy * 0.25) * 100) / 100; }
+    else if (o.t === "line") { o.x1 += dx * 12; o.x2 += dx * 12; o.y1 += dy * 12; o.y2 += dy * 12; }
+    else if (o.t === "path") o.pts = o.pts.map(function (q) { return [q[0] + dx * 12, q[1] + dy * 12]; });
+    else { o.x += dx * 12; o.y += dy * 12; }
+    commit();
   }
   function delObj() { if (!selId) return; doc.objs = doc.objs.filter(function (o) { return o.id !== selId; }); selId = null; commit(); }
   function dupObj() {
@@ -612,10 +636,10 @@
     if (q) arr = arr.filter(function (d) { return (String(d.ficha.cliente || "") + " " + String(d.ficha.folio || "") + " " + d.sizeId).toLowerCase().indexOf(q) !== -1; });
     arr.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
     host.innerHTML = '<div class="bp-listtop"><input type="search" id="bpListSearch" placeholder="Search by client, quote or size…" value="' + esc(listFilter) + '"><span class="hint">' + arr.length + " blueprint" + (arr.length === 1 ? "" : "s") + "</span></div>" +
-      (arr.length ? '<div class="table-scroll"><table class="crm"><thead><tr><th>Client</th><th>Trailer</th><th>Linked quote</th><th>Equipment</th><th>Last edited</th><th></th></tr></thead><tbody>' +
+      (arr.length ? '<div class="table-scroll"><table class="crm crm-cards"><thead><tr><th>Client</th><th>Trailer</th><th>Linked quote</th><th>Equipment</th><th>Last edited</th><th></th></tr></thead><tbody>' +
       arr.map(function (d) {
         var n = d.objs.filter(function (o) { return o.t === "comp" || o.t === "fss"; }).length, sz = (BASES[d.sizeId] || {}).label || d.sizeId + " ft";
-        return '<tr data-bid="' + esc(d.bid) + '"><td><b>' + esc(d.ficha.cliente || "—") + "</b></td><td>" + esc(sz) + "</td><td>" + (d.ficha.folio ? "Quote " + esc(d.ficha.folio) : '<span class="hint">not linked</span>') + "</td><td>" + n + "</td><td>" + esc(fmtDate(d.updated)) + "</td>" +
+        return '<tr data-bid="' + esc(d.bid) + '"><td class="cell-title" data-label="Client"><b>' + esc(d.ficha.cliente || "—") + '</b></td><td data-label="Trailer">' + esc(sz) + '</td><td data-label="Linked quote">' + (d.ficha.folio ? "Quote " + esc(d.ficha.folio) : '<span class="hint">not linked</span>') + '</td><td data-label="Equipment">' + n + '</td><td data-label="Last edited">' + esc(fmtDate(d.updated)) + "</td>" +
           '<td class="actions-cell"><button type="button" class="btn-small primary" data-la="open">Open</button><button type="button" class="btn-small" data-la="pdf">PDF</button><button type="button" class="btn-small" data-la="png">PNG</button><button type="button" class="btn-small" data-la="del">Delete</button></td></tr>';
       }).join("") + "</tbody></table></div>" : '<div class="bp-empty">No blueprints saved yet. Build one in the editor and press Save.</div>');
     var si = document.getElementById("bpListSearch"); if (si) si.addEventListener("input", function () { listFilter = si.value; var pos = si.selectionStart; renderList(); var n = document.getElementById("bpListSearch"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
@@ -777,7 +801,9 @@
   // ---------- UI ----------
   function setTool() {
     root.querySelectorAll("[data-tool]").forEach(function (b) { b.classList.toggle("active", b.dataset.tool === tool); });
-    var s = document.getElementById("bpStage"); if (s) s.style.cursor = tool === "select" ? "default" : "crosshair";
+    var s = document.getElementById("bpStage");
+    // con una herramienta de dibujo el dedo dibuja; en "Mover" el dedo desplaza la pagina (las piezas se arrastran manteniendo presionado)
+    if (s) { s.style.cursor = tool === "select" ? "default" : "crosshair"; s.style.touchAction = tool === "select" ? "pan-y pinch-zoom" : "none"; }
   }
   function renderPalette() {
     var q = (document.getElementById("bpSearch").value || "").toLowerCase(), cat = root.dataset.cat || "";
@@ -791,6 +817,9 @@
   var TNAME = { rect: "Rectangle", ellipse: "Ellipse", path: "Drawing", text: "Text" };
   function renderSide() {
     var el = document.getElementById("bpProps"); if (!el) return;
+    var ae = document.activeElement;
+    // si se esta escribiendo en un campo de este panel (y sigue el mismo objeto), no se reconstruye: se perderia el foco
+    var keepProps = !!(ae && el.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && el.getAttribute("data-sel") === String(selId || ""));
     var o = selId ? byId(selId) : null, h = "", nm = numbering();
     if (!o) h = '<div class="hint">Select an object to edit it. Keys: Delete removes, arrows move, Ctrl+Z undoes, Ctrl+D duplicates. Right-click an element for all options (cut, copy, paste, flip, edit…). Hold Alt while dragging to turn off snapping. Drag a numbered badge to reposition it.</div>';
     else {
@@ -802,6 +831,8 @@
         h += '<label class="bp-m">Price<input type="number" step="50" min="0" data-p="price" value="' + esc(o.price || 0) + '"></label>';
         h += '<label class="bp-m">Width (ft)<input type="number" step="0.05" min="0.3" data-p="wft" value="' + esc(o.wft) + '"></label><label class="bp-m">Height (ft)<input type="number" step="0.05" min="0.3" data-p="hft" value="' + esc(o.hft) + '"></label>';
         h += '<label class="bp-m">Height above floor (ft)<input type="number" step="0.25" data-p="bft" value="' + esc(o.bft) + '"></label>';
+        h += '<label class="bp-m">Position along the wall (ft)<input type="number" step="0.25" data-p="xft" value="' + esc(Math.round(o.xft * 100) / 100) + '"></label>';
+        h += '<div class="bp-m">Move the piece (¼ ft per tap)</div><div class="bp-btnrow bp-nudge"><button type="button" class="btn-small" data-nudge="l" aria-label="Move left">◀</button><button type="button" class="btn-small" data-nudge="r" aria-label="Move right">▶</button><button type="button" class="btn-small" data-nudge="u" aria-label="Move up">▲</button><button type="button" class="btn-small" data-nudge="d" aria-label="Move down">▼</button></div>';
         if (o.t === "fss") h += '<label class="bp-m">Pull stations (PS)<select data-p="ps"><option value="1"' + (o.ps !== 2 ? " selected" : "") + '>1 pull station</option><option value="2"' + (o.ps === 2 ? " selected" : "") + ">2 pull stations (double)</option></select></label>";
         if (o.t === "comp") h += '<div class="bp-btnrow"><button type="button" class="btn-small" data-act="crop">✂ Crop</button><button type="button" class="btn-small" data-act="uncrop"' + (hasCrop(o) ? "" : " disabled") + '>Reset crop</button></div>';
         if (o.t === "comp") h += '<label class="bp-check"><input type="checkbox" data-p="mirror"' + (o.mirror ? " checked" : "") + "> Flip horizontally</label>";
@@ -815,7 +846,7 @@
       }
       h += '<div class="bp-btnrow"><button type="button" class="btn-small" data-act="dup">Duplicate</button><button type="button" class="btn-small" data-act="front">To front</button><button type="button" class="btn-small" data-act="back">To back</button><button type="button" class="btn-small" data-act="del">Delete</button></div>';
     }
-    el.innerHTML = h;
+    if (!keepProps) { el.innerHTML = h; el.setAttribute("data-sel", selId || ""); }
     var tot = nm.items.reduce(function (a, x) { return a + (x.price || 0); }, 0);
     var lt = document.getElementById("bpList");
     lt.innerHTML = nm.items.map(function (x) { return '<div class="bp-li' + (x.id === selId ? " bp-on" : "") + '" data-sel="' + x.id + '"><span class="bp-num">' + esc(nm.map[x.id]) + "</span><span>" + esc(objLabel(x)) + '</span><span class="bp-pr">' + (x.price ? money(x.price) : "—") + "</span></div>"; }).join("") +
@@ -824,6 +855,18 @@
     doc.objs.forEach(function (x) { if ((x.t === "comp") && x.bft < 0.6 && x.view === "right") used += x.wft; });
     var pl = document.getElementById("bpFit");
     if (pl) { pl.textContent = "Trailer " + b.label + " · usable wall " + fmtFt(b.length - 1) + (used > b.length - 1 ? " · ⚠ floor equipment on the right wall is " + fmtFt(used) + " wide" : ""); pl.classList.toggle("bad", used > b.length - 1); }
+  }
+  // Aviso corto al agregar una pieza (en pantallas chicas la hoja queda debajo de la paleta)
+  var toastEl = null, toastT = 0;
+  function addedToast(o) {
+    if (!o || window.innerWidth > 900) return;
+    if (!toastEl) { toastEl = document.createElement("div"); toastEl.className = "bp-toast"; document.body.appendChild(toastEl); }
+    toastEl.textContent = "";
+    var span = document.createElement("span"); span.textContent = "Added: " + objLabel(o);
+    var go = document.createElement("button"); go.type = "button"; go.textContent = "See sheet";
+    go.addEventListener("click", function () { var st = document.getElementById("bpStage"); if (st) st.scrollIntoView({ behavior: "smooth", block: "start" }); toastEl.classList.remove("show"); });
+    toastEl.append(span, go); toastEl.classList.add("show");
+    clearTimeout(toastT); toastT = setTimeout(function () { toastEl.classList.remove("show"); }, 3200);
   }
   function build() {
     root.innerHTML =
@@ -880,9 +923,10 @@
       var b = e.target.closest("button"); if (!b) { var li = e.target.closest("[data-sel]"); if (li) { selId = li.dataset.sel; draw(); } return; }
       if (b.dataset.tool) { tool = b.dataset.tool; setTool(); return; }
       if (b.dataset.cat !== undefined && b.classList.contains("bp-cat")) { root.dataset.cat = b.dataset.cat; root.querySelectorAll(".bp-cat").forEach(function (x) { x.classList.toggle("active", x === b); }); renderPalette(); return; }
-      if (b.dataset.lib) { addComp(b.dataset.lib); commit(); return; }
-      if (b.dataset.fss) { addFSS(); commit(); return; }
+      if (b.dataset.lib) { var added = addComp(b.dataset.lib); commit(); addedToast(added); return; }
+      if (b.dataset.fss) { var fo = addFSS(); commit(); addedToast(fo); return; }
       if (b.dataset.mv) { if (selId) moveNumber(selId, b.dataset.mv === "up" ? -1 : 1); return; }
+      if (b.dataset.nudge) { nudge(b.dataset.nudge); return; }
       if (b.dataset.act === "crop") { startCrop(selId && byId(selId)); return; }
       if (b.dataset.act === "uncrop") { resetCrop(selId && byId(selId)); return; }
       if (b.dataset.act === "badge0") { var bo = selId && byId(selId); if (bo) { delete bo.bdx; delete bo.bdy; commit(); } return; }
@@ -899,6 +943,8 @@
       addComp(id, view, xft, bft); commit();
     });
     stage.addEventListener("pointerdown", onDown); window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", function () { clearLP(); if (drag) { drag = null; draw(); } });
+    stage.addEventListener("touchmove", function (e) { if (drag && drag.armed && e.cancelable) e.preventDefault(); }, { passive: false });
     stage.addEventListener("dblclick", onDbl); stage.addEventListener("contextmenu", function (e) { e.preventDefault(); showMenu(e); }); window.addEventListener("keydown", onKey);
     document.getElementById("bpSearch").addEventListener("input", renderPalette);
     document.getElementById("bpTarget").addEventListener("change", function (e) { selTarget = e.target.value; });
@@ -912,11 +958,11 @@
       var o = byId(selId); if (!o) return;
       var v = e.target.type === "checkbox" ? e.target.checked : e.target.value;
       if (p === "nofill") { o.fill = v ? "none" : (document.querySelector('[data-p="fill"]') ? document.querySelector('[data-p="fill"]').value : "#5b54ff"); }
-      else if (p === "price" || p === "wft" || p === "hft" || p === "bft" || p === "sw" || p === "size") o[p] = parseFloat(v) || 0;
+      else if (p === "price" || p === "wft" || p === "hft" || p === "bft" || p === "xft" || p === "sw" || p === "size") o[p] = parseFloat(v) || 0;
       else if (p === "ps") o.ps = parseInt(v, 10);
       else if (p === "label") { o.label = v; }
       else o[p] = v;
-      if (p === "text" || p === "fill" || p === "stroke" || p === "sw" || p === "size" || p === "dash" || p === "mirror" || p === "view" || p === "ps" || p === "wft" || p === "hft" || p === "bft" || p === "price" || p === "nofill" || p === "label") { draw(); autosave(); }
+      if (p === "text" || p === "fill" || p === "stroke" || p === "sw" || p === "size" || p === "dash" || p === "mirror" || p === "view" || p === "ps" || p === "wft" || p === "hft" || p === "bft" || p === "xft" || p === "price" || p === "nofill" || p === "label") { draw(); autosave(); }
     });
     root.addEventListener("change", function (e) {
       var d = e.target.dataset || {};
