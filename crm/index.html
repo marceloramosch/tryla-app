@@ -1219,6 +1219,14 @@
   .wr-fl{ font-weight:700; color:#06038D; }
   .wr-doc i.up{ color:#0a8a3a; font-style:normal; font-weight:700; } .wr-doc i.dn{ color:#c0392b; font-style:normal; font-weight:700; }
   .wr-foot{ margin-top:22px; background:#06038D; color:#fff; font-size:11.5px; padding:10px 28px; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  /* Movil (solo en pantalla): el documento del reporte usa menos margen para que las tablas quepan */
+  @media screen and (max-width:600px){
+    .wr-doc > *:not(.wr-bar):not(.wr-head):not(.wr-title):not(.wr-sub):not(.wr-foot){ margin-left:12px; margin-right:12px; }
+    .wr-head{ padding:14px 14px 0; } .wr-title{ margin:12px 14px 0; font-size:22px; } .wr-sub{ margin:2px 14px 10px; }
+    .wr-t{ width:calc(100% - 24px); font-size:11.5px; } .wr-t th, .wr-t td{ padding:5px 5px; }
+    .wr-fr{ grid-template-columns:54px 1fr 96px; gap:6px; font-size:11.5px; }
+    .wr-foot{ padding:10px 14px; }
+  }
   @media print{
     body.wr-print .tab-panel{ display:none !important; }
     body.wr-print #tab-report{ display:block !important; }
