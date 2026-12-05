@@ -16,8 +16,13 @@
 //    coverage(lat, lon)        -> { area_name, pulled_at } | null
 //    acs(tractGeoid)           -> { poblacion, ingreso_mediano, anio }
 //    jobs(lat, lon, radio)     -> { empleos, empleos_comida, empleos_comercio, bloques, anio }
+//
+//  Los parametros del modelo (model-params.json) entran por opciones.params:
+//  asi el mismo motor corre en Node (params-node.mjs los lee del disco) y en
+//  el navegador (el CRM los baja con fetch), sin imports de JSON.
+//  Si el proveedor acs trae la marca porPunto = true, se llama aunque la
+//  direccion no tenga census tract (el CRM resuelve el tract por coordenadas).
 // ============================================================
-import defaultParams from "./model-params.json" with { type: "json" };
 
 const ANCLAS = ["fuel", "worship", "stadium", "mall", "entertainment"];
 const ALIAS_COCINA = {
@@ -50,8 +55,9 @@ function normalizarInput(input) {
   const i = input && typeof input === "object" ? input : {};
   const direccion = texto(i.direccion);
   const ciudad = texto(i.ciudad);
+  const conPunto = !!(i.punto && Number.isFinite(i.punto.lat) && Number.isFinite(i.punto.lon));
   return {
-    valido: !!(direccion && ciudad),
+    valido: !!(direccion && (ciudad || conPunto)),
     input: {
       direccion: direccion || "",
       ciudad: ciudad || "",
@@ -99,7 +105,10 @@ async function intentar(nombre, fn, faltantes, advertencias) {
 }
 
 export async function analizarUbicacion(entrada, proveedores = {}, opciones = {}) {
-  const params = opciones.params || defaultParams;
+  const params = opciones.params;
+  if (!params || typeof params !== "object" || !Number.isFinite(params.radio_millas)) {
+    throw new Error("Faltan los parametros del modelo: pasa opciones.params (ver params-node.mjs o model-params.json).");
+  }
   const ahora = (opciones.ahora ? opciones.ahora() : new Date()).toISOString();
   const { valido, input } = normalizarInput(entrada);
   if (!valido) {
@@ -126,8 +135,8 @@ export async function analizarUbicacion(entrada, proveedores = {}, opciones = {}
   const [placesR, coberturaR, acsR, jobsR] = await Promise.all([
     intentar("lugares", () => proveedores.places && proveedores.places(punto.lat, punto.lon, radio), faltantes, advertencias),
     intentar("cobertura", () => proveedores.coverage && proveedores.coverage(punto.lat, punto.lon), faltantes, advertencias),
-    geo.tract
-      ? intentar("acs", () => proveedores.acs && proveedores.acs(geo.tract), faltantes, advertencias)
+    geo.tract || (proveedores.acs && proveedores.acs.porPunto)
+      ? intentar("acs", () => proveedores.acs && proveedores.acs(geo.tract || null, punto), faltantes, advertencias)
       : (faltantes.push("acs"), advertencias.push("La direccion no tiene census tract; no hay poblacion ni ingreso."), null),
     intentar("empleos", () => proveedores.jobs && proveedores.jobs(punto.lat, punto.lon, radio), faltantes, advertencias),
   ]);

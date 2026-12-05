@@ -2,7 +2,7 @@
 // fuentes/iconos propios) para que abra al instante como una app instalada. Nunca
 // cachea Supabase ni nada fuera de este origen: el CRM siempre debe leer datos
 // frescos, el offline es solo para que la app no quede en blanco sin señal.
-const CACHE = "tryla-crm-v3";
+const CACHE = "tryla-crm-v4";
 const SHELL = [
   "./",
   "./index.html",
@@ -22,6 +22,10 @@ const SHELL = [
   "../client-portal-store.js",
   "../sites-builder.js",
   "../location-intel.js",
+  "../location-core/analyze-location.mjs",
+  "../location-core/location-score.mjs",
+  "../location-core/providers/mapeo.mjs",
+  "../location-core/model-params.json",
   "../data/trailers.js",
   "../data/components.js",
   "../data/equipment-i18n.js",
@@ -62,7 +66,7 @@ self.addEventListener("fetch", (event) => {
   // Codigo propio (JS/CSS/HTML): RED PRIMERO, para que cada carga traiga la version
   // mas nueva (antes respondia del cache y mostraba codigo viejo hasta recargar 2 veces).
   // Si no hay señal, usa lo cacheado.
-  const isCode = /\.(js|css|html|json)$/.test(url.pathname) || url.pathname.endsWith("/");
+  const isCode = /\.(m?js|css|html|json)$/.test(url.pathname) || url.pathname.endsWith("/");
   if (isCode) {
     // cache:"no-cache" = siempre revalida con el servidor (el hosting deja JS/CSS en cache del navegador por horas)
     event.respondWith(

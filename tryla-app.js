@@ -4742,11 +4742,15 @@
       const demo = document.getElementById("liMetricDemo").textContent;
       const gap = document.getElementById("liMetricGap").textContent;
       const insights = Array.from(document.querySelectorAll("#liInsights .li-insight")).map((el) => "- " + el.textContent);
+      const lsEl = document.getElementById("liLsNum");
+      const lsText = lsEl ? lsEl.textContent.trim() : "";
+      const lsLine = lsText && lsText !== "\u2014" ? `TRYLA Location Score: ${lsText}${lsEl.dataset.provisional ? " (provisional, faltan criterios)" : ""}` : null;
 
       const block = [
         `Analisis de ubicacion — ${address || "(sin direccion)"}`,
         `Score: ${scoreText} (${tierText}) — ${cuisine}`,
         `Trafico ${traffic} · Espacio ${space} · Demografia ${demo} · Gap ${gap}`,
+        ...(lsLine ? [lsLine] : []),
         ...insights,
       ].join("\n");
 

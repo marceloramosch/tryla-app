@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LocationScore",
+  "description": "Resultado de calcularLocationScore (location-score.mjs). Se guarda junto al resultado de analizarUbicacion.",
+  "type": "object",
+  "required": ["version_modelo", "score_0_100", "nivel", "cobertura_pct", "provisional", "criterios", "faltantes", "advertencias"],
+  "properties": {
+    "version_modelo": { "type": "string" },
+    "score_0_100": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+    "nivel": { "type": ["string", "null"], "enum": ["alto", "medio", "bajo", null] },
+    "cobertura_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+    "provisional": { "type": "boolean" },
+    "criterios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "nombre", "peso", "origen", "valor_0_10", "puntos"],
+        "properties": {
+          "id": { "type": "string" },
+          "nombre": { "type": "string" },
+          "peso": { "type": "number", "minimum": 0 },
+          "origen": { "type": "string", "enum": ["medido", "estimado", "manual"] },
+          "fuente": { "type": "string" },
+          "valor_0_10": { "type": ["number", "null"], "minimum": 0, "maximum": 10 },
+          "puntos": { "type": ["number", "null"], "minimum": 0 }
+        }
+      }
+    },
+    "faltantes": { "type": "array", "items": { "type": "string" } },
+    "advertencias": { "type": "array", "items": { "type": "string" } }
+  }
+}
