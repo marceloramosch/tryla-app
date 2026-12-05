@@ -65,6 +65,77 @@
   // Valor inicial: centro de Dallas ~192,000, Las Colinas ~63,000, Frisco ~18,000, Mesquite ~13,000. Ajustar con mas puntos.
   var JOBS_FULL = 60000;
 
+  // ===== Motor location-core (demanda vs oferta + TRYLA Location Score) =====
+  // Los modulos viven en /location-core/ y se cargan una sola vez, cuando hace falta.
+  // Si no cargan (sin red, navegador viejo), todo lo demas sigue funcionando igual.
+  // El ?v=... del propio script se reusa para que el codigo nuevo llegue junto con este archivo.
+  var SELF_SRC = (document.currentScript && document.currentScript.src) || "";
+  var coreLoad = null, coreMods = null;
+  function loadCore() {
+    if (coreLoad) return coreLoad;
+    if (!SELF_SRC) { coreLoad = Promise.resolve(null); return coreLoad; }
+    var q = SELF_SRC.indexOf("?") === -1 ? "" : SELF_SRC.slice(SELF_SRC.indexOf("?"));
+    var u = function (file) { return new URL("location-core/" + file + q, SELF_SRC).href; };
+    coreLoad = Promise.all([
+      import(u("analyze-location.mjs")),
+      import(u("location-score.mjs")),
+      import(u("providers/mapeo.mjs")),
+      fetch(u("model-params.json")).then(function (r) { if (!r.ok) throw new Error("model-params.json " + r.status); return r.json(); }),
+    ]).then(function (a) {
+      coreMods = { analizar: a[0].analizarUbicacion, calcularScore: a[1].calcularLocationScore, mapeo: a[2], params: a[3] };
+      return coreMods;
+    }).catch(function (e) {
+      console.warn("Motor location-core no disponible:", e);
+      return null;
+    });
+    return coreLoad;
+  }
+
+  // Zonas de cobertura de lugares (li_coverage_areas): casi nunca cambian, se leen una vez por sesion.
+  var coverageCache = null;
+  async function loadCoverage(sbClient) {
+    if (coverageCache) return coverageCache;
+    var res = await sbClient.from("li_coverage_areas").select("area_name,bbox,pulled_at");
+    if (res.error) throw res.error;
+    coverageCache = res.data || [];
+    return coverageCache;
+  }
+
+  // Corre el motor con los datos que scoreForReal YA trajo (no repite consultas).
+  // Devuelve { core, locationScore } o null si el motor no esta disponible.
+  async function runCore(sbClient, point, cuisine, address, got) {
+    var cm = await loadCore();
+    if (!cm) return null;
+    var label = (address && String(address).trim()) || "Punto en el mapa";
+    var acs = async function () { return cm.mapeo.mapearAcsCensusLookup(got.census); };
+    acs.porPunto = true; // el tract se resolvio por coordenadas en census-lookup
+    var proveedores = {
+      geocode: async function () {
+        return {
+          data: { lat: point.lat, lon: point.lon, direccion_normalizada: label.slice(0, 200), tract: null, condado: null, confianza: 1 },
+          evidencia: { fuente: "Punto elegido (mapa o direccion buscada)", dataset: "coordenadas", version: "n/a", url: "https://nominatim.openstreetmap.org/" },
+        };
+      },
+      places: async function () { return { data: got.places, evidencia: cm.mapeo.EVIDENCIA_LUGARES }; },
+      coverage: async function () { return cm.mapeo.mapearCobertura(await loadCoverage(sbClient), point.lat, point.lon); },
+      acs: acs,
+      jobs: async function () { return cm.mapeo.mapearFilaEmpleos(got.jobsRow); },
+    };
+    var core = await cm.analizar({ direccion: label.slice(0, 200), punto: point, cocina: cuisine || null }, proveedores, { params: cm.params });
+    return core && core.ok ? core : null;
+  }
+
+  // TRYLA Location Score (0-100) a partir de un resultado de scoreForReal y los criterios manuales.
+  // Se puede volver a llamar cada vez que cambia un valor manual, sin repetir el analisis.
+  function locationScoreFor(r, manuales) {
+    if (!coreMods || !r) return null;
+    return coreMods.calcularScore({
+      core: r.core || null,
+      senales: { flujo_peatonal_0_10: r.real && typeof r.traffic === "number" ? r.traffic / 10 : null },
+      manuales: manuales || {},
+    }, coreMods.params);
+  }
+
   // El <select> de cocina muestra la etiqueta traducida (ES/EN) como su
   // propio "value" — para comparar contra el tag cuisine=... de OpenStreetMap
   // (siempre en ingles, ej. "mexican", "bbq") hace falta este mapeo, ademas
@@ -251,7 +322,7 @@
     return overall10;
   }
 
-  async function scoreForReal(sbClient, point, cuisine) {
+  async function scoreForReal(sbClient, point, cuisine, address) {
     var latDelta = REAL_RADIUS_MILES / 69;
     var lonDelta = REAL_RADIUS_MILES / (69 * Math.cos(point.lat * Math.PI / 180));
     var res = await sbClient
@@ -271,6 +342,7 @@
     // (zona sin cobertura, Census caido, etc.) cae a un valor neutro — no
     // tira el resto del score real que ya calculamos arriba.
     var demo = 55;
+    var censusBody = null, jobsRow = null;
     var censusPopulation = null;
     var censusIncome = null;
     try {
@@ -286,6 +358,7 @@
         demo = censusRes.data.demo;
         censusPopulation = censusRes.data.population;
         censusIncome = censusRes.data.medianIncome;
+        censusBody = censusRes.data;
       }
     } catch (e) {
       console.warn("Census no disponible, uso demografico neutral:", e);
@@ -298,6 +371,7 @@
       var jr = await sbClient.rpc("li_jobs_near", { p_lat: point.lat, p_lon: point.lon, p_miles: REAL_RADIUS_MILES });
       var jrow = !jr.error && Array.isArray(jr.data) ? jr.data[0] : null;
       if (jrow && Number(jrow.blocks) > 0) {
+        jobsRow = jrow;
         jobsTotal = Number(jrow.jobs) || 0;
         jobsFood = Number(jrow.food_jobs) || 0;
         jobsRetail = Number(jrow.retail_jobs) || 0;
@@ -314,7 +388,16 @@
     var overall10 = (f.traffic * 0.3 + f.space * 0.25 + demo * 0.25 + f.gap * 0.2) / 10;
     overall10 = applyHighDemandFloors(overall10, f.traffic, demo, nearby, point);
 
+    // Motor location-core: demanda vs oferta con fuentes. Si falla no afecta el score de arriba.
+    var core = null;
+    try {
+      core = await runCore(sbClient, point, cuisine, address, { places: res.data, census: censusBody, jobsRow: jobsRow });
+    } catch (e) {
+      console.warn("Motor location-core fallo, se muestra solo el score de siempre:", e);
+    }
+
     return {
+      core: core,
       traffic: Math.round(f.traffic),
       space: Math.round(f.space),
       competitorsNearby: f.restaurants.length,
@@ -718,6 +801,7 @@
   window.TrylaLocationIntel = {
     scoreFor: scoreFor,
     scoreForReal: scoreForReal,
+    locationScoreFor: locationScoreFor,
     insightsForReal: insightsForReal,
     tier: tier,
     insightsFor: insightsFor,
@@ -754,12 +838,181 @@
   if (!addressEl || !analyzeBtn) return; // this tab isn't on la pagina
 
   var lastResult = null;
+  var lastManual = {};      // criterios manuales del Location Score del analisis en pantalla
   var opportunityActive = false;
 
   // El cliente de Supabase ya logueado (lo crea cloud-store.js) -- reusarlo
   // en vez de crear uno nuevo evita que dos clientes se peleen por la sesion.
   function getSbClient() {
     return window.NovaCloud && window.NovaCloud.sb;
+  }
+
+  // ----- Motor location-core: demanda vs oferta y TRYLA Location Score -----
+  // Solo se arma con textContent / createElement (nada de innerHTML con datos).
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function usd(n) { return n == null ? "—" : "$" + Math.round(n).toLocaleString("en-US"); }
+  var NIVEL_BRECHA = { alta: "Alta", media: "Media", baja: "Baja" };
+  var NIVEL_SCORE = { alto: "Alto", medio: "Medio", bajo: "Bajo" };
+  var ORIGEN_TXT = { medido: "medido", estimado: "estimado", manual: "manual" };
+  var FALTANTE_TXT = {
+    lugares: "lugares cercanos", cobertura: "cobertura de la zona", acs: "poblacion e ingreso (Census)",
+    empleos: "empleos (LODES)", ingreso: "ingreso mediano", lugares_en_radio: "lugares dentro del radio",
+  };
+
+  function demandSection(core) {
+    var d = core.demanda || {}, o = core.oferta || {}, b = core.brecha || {}, q = core.calidad || {};
+    var sec = el("div", "li-core-sec");
+    var head = el("div", "li-core-head");
+    head.appendChild(el("h3", "li-core-h", "Demanda vs oferta"));
+    head.appendChild(el("span", "li-core-ver", "Modelo " + core.version_modelo));
+    sec.appendChild(head);
+
+    var grid = el("div", "li-core-grid");
+    function cell(label, value, sub) {
+      var c = el("div", "li-core-cell");
+      c.appendChild(el("div", "li-core-k", label));
+      c.appendChild(el("div", "li-core-v", value));
+      if (sub) c.appendChild(el("div", "li-core-s", sub));
+      grid.appendChild(c);
+    }
+    cell("Gasto estimado en comida fuera", usd(d.gasto_total_usd), "Residentes " + usd(d.gasto_residentes_usd) + " · Trabajadores " + usd(d.gasto_trabajadores_usd));
+    cell("Ventas de la oferta cercana", usd(o.ventas_usadas_usd), "Por lugares " + usd(o.ventas_estimadas_por_lugares_usd) + " · Por empleos de comida " + usd(o.ventas_estimadas_por_empleos_usd));
+    cell("Demanda / oferta", b.razon_demanda_oferta == null ? "—" : b.razon_demanda_oferta.toFixed(2) + "x", "1.00x = equilibrio");
+    cell("Score de brecha", b.score_0_10 == null ? "—" : b.score_0_10.toFixed(1) + " / 10", b.nivel ? "Oportunidad " + NIVEL_BRECHA[b.nivel].toLowerCase() : "Datos insuficientes");
+    cell("Confianza de los datos", Math.round((q.confianza_0_1 || 0) * 100) + "%", q.datos ? "Datos " + q.datos : "");
+    sec.appendChild(grid);
+
+    var avisos = (q.advertencias || []).slice();
+    var falt = (q.faltantes || []).filter(function (f) { return f !== "lugares_en_radio"; }).map(function (f) { return FALTANTE_TXT[f] || f; });
+    if (falt.length) avisos.push("Falta: " + falt.join(", ") + ". No se inventan datos.");
+    if (avisos.length) {
+      var ul = el("ul", "li-core-warn");
+      avisos.forEach(function (a) { ul.appendChild(el("li", null, a)); });
+      sec.appendChild(ul);
+    }
+
+    if (core.evidencia && core.evidencia.length) {
+      var det = el("details", "li-core-src");
+      det.appendChild(el("summary", null, "Fuentes de cada dato (" + core.evidencia.length + ")"));
+      var list = el("ul", "li-core-srclist");
+      core.evidencia.forEach(function (e) {
+        var when = e.fecha_consulta ? " · consultado " + String(e.fecha_consulta).slice(0, 10) : "";
+        list.appendChild(el("li", null, e.fuente + " — " + e.dataset + " (" + e.version + ")" + when));
+      });
+      det.appendChild(list);
+      sec.appendChild(det);
+    }
+    return sec;
+  }
+
+  function scoreSection(r) {
+    var ls = TLI.locationScoreFor(r, lastManual);
+    if (!ls) return null;
+    var sec = el("div", "li-core-sec");
+    var head = el("div", "li-core-head");
+    head.appendChild(el("h3", "li-core-h", "TRYLA Location Score"));
+    head.appendChild(el("span", "li-core-ver", "Modelo " + ls.version_modelo));
+    sec.appendChild(head);
+
+    var big = el("div", "li-ls-big");
+    var num = el("b", "li-ls-num");
+    num.id = "liLsNum";
+    var lvl = el("span", "li-ls-lvl");
+    var prov = el("span", "li-ls-prov");
+    big.appendChild(num); big.appendChild(lvl); big.appendChild(prov);
+    sec.appendChild(big);
+
+    var tbl = el("table", "li-ls-table");
+    var thead = el("thead"), hr = el("tr");
+    ["Criterio", "Peso", "Valor 0-10", "Puntos", "Origen"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    thead.appendChild(hr); tbl.appendChild(thead);
+    var tb = el("tbody");
+    var cells = {};
+    ls.criterios.forEach(function (c) {
+      var tr = el("tr");
+      tr.appendChild(el("td", "li-ls-name", c.nombre));
+      tr.appendChild(el("td", null, c.peso + "%"));
+      var tdVal = el("td", "li-ls-val");
+      var valEl;
+      if (c.origen === "manual") {
+        valEl = document.createElement("input");
+        valEl.type = "number"; valEl.min = "0"; valEl.max = "10"; valEl.step = "0.5";
+        valEl.inputMode = "decimal"; valEl.placeholder = "0-10";
+        valEl.className = "li-ls-input"; valEl.id = "liLs_" + c.id;
+        valEl.setAttribute("aria-label", c.nombre + " (0 a 10)");
+        if (lastManual[c.id] != null && lastManual[c.id] !== "") valEl.value = lastManual[c.id];
+        valEl.addEventListener("input", function () {
+          lastManual[c.id] = valEl.value;
+          if (lastResult) lastResult.manuales = lastManual;
+          refresh();
+        });
+        tdVal.appendChild(valEl);
+      } else {
+        valEl = el("span", null, "");
+        tdVal.appendChild(valEl);
+      }
+      tr.appendChild(tdVal);
+      var tdPts = el("td", "li-ls-pts", "");
+      tr.appendChild(tdPts);
+      var tdOr = el("td", null);
+      var badge = el("span", "li-ls-badge li-ls-" + c.origen, ORIGEN_TXT[c.origen]);
+      badge.title = c.fuente || "";
+      tdOr.appendChild(badge);
+      tr.appendChild(tdOr);
+      tb.appendChild(tr);
+      cells[c.id] = { val: valEl, pts: tdPts, manual: c.origen === "manual" };
+    });
+    tbl.appendChild(tb);
+    var wrap = el("div", "li-ls-wrap");
+    wrap.appendChild(tbl);
+    sec.appendChild(wrap);
+
+    var note = el("div", "li-ls-note");
+    sec.appendChild(note);
+    sec.appendChild(el("div", "hint li-ls-legend", "Escala 0 a 10: un valor mayor siempre es mas favorable (renta baja, buena competencia, buen acceso). 80 a 100 alto · 65 a 79.9 medio · menos de 65 bajo. Medido = dato oficial, estimado = indirecto, manual = lo captura una persona. Los permisos y la autorizacion del propietario son obligatorios sin importar el puntaje."));
+
+    // Recalcula solo el score (no repite el analisis) y actualiza las celdas sin perder el foco.
+    function refresh() {
+      var cur = TLI.locationScoreFor(r, lastManual);
+      num.textContent = cur.score_0_100 == null ? "—" : cur.score_0_100.toFixed(1) + " / 100";
+      num.dataset.provisional = cur.provisional ? "1" : "";
+      num.dataset.level = cur.nivel || "";
+      lvl.textContent = cur.nivel ? NIVEL_SCORE[cur.nivel] : "";
+      lvl.className = "li-ls-lvl" + (cur.nivel ? " li-ls-lvl-" + cur.nivel : "");
+      prov.textContent = cur.provisional ? "Provisional" : "";
+      cur.criterios.forEach(function (c) {
+        var ce = cells[c.id];
+        if (!ce.manual) ce.val.textContent = c.valor_0_10 == null ? "—" : c.valor_0_10.toFixed(1);
+        ce.pts.textContent = c.puntos == null ? "—" : c.puntos.toFixed(1);
+      });
+      var falt = cur.criterios.filter(function (c) { return c.valor_0_10 == null; });
+      note.textContent = falt.length
+        ? "Provisional: faltan " + falt.length + " de " + cur.criterios.length + " criterios (" + falt.map(function (c) { return c.nombre.toLowerCase(); }).join(", ") + "). El score se reescala con el " + Math.round(cur.cobertura_pct) + "% de los pesos; captura los de origen manual para completarlo."
+        : "Completo: los 8 criterios tienen valor.";
+      lastResult && (lastResult.locationScore = cur);
+    }
+    refresh();
+    return sec;
+  }
+
+  function renderCore(r) {
+    var host = document.getElementById("liCoreBlock");
+    if (!host) {
+      host = el("div", "li-core");
+      host.id = "liCoreBlock";
+      var ins = document.getElementById("liInsights");
+      ins.parentNode.insertBefore(host, ins.nextSibling);
+    }
+    host.textContent = "";
+    if (!r || !r.real) return; // estimado ilustrativo: sin motor
+    if (r.core) host.appendChild(demandSection(r.core));
+    var s = scoreSection(r);
+    if (s) host.appendChild(s);
   }
 
   function render(r, address, cuisine) {
@@ -791,6 +1044,7 @@
       insightsEl.appendChild(div);
     });
 
+    renderCore(r);
     resultPanel.style.display = "block";
   }
 
@@ -800,13 +1054,14 @@
     var sbClient = getSbClient();
     if (point && sbClient) {
       try {
-        r = await TLI.scoreForReal(sbClient, point, cuisine);
+        r = await TLI.scoreForReal(sbClient, point, cuisine, address);
       } catch (e) {
         console.warn("Score real no disponible, uso estimado:", e);
       }
     }
     if (!r) r = TLI.scoreFor(address, cuisine);
-    lastResult = { r: r, address: address, cuisine: cuisine, point: point };
+    lastManual = {};
+    lastResult = { r: r, address: address, cuisine: cuisine, point: point, manuales: lastManual };
     render(r, address, cuisine);
     resultPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
@@ -911,6 +1166,10 @@
         var scoreB = document.createElement("b");
         scoreB.textContent = item.overall10.toFixed(1) + "/10";
         scoreTd.appendChild(scoreB);
+        var ls = item.locationScore;
+        if (ls && typeof ls.score_0_100 === "number") {
+          scoreTd.appendChild(document.createTextNode(" \u00b7 LS " + ls.score_0_100.toFixed(0) + (ls.provisional ? "*" : "")));
+        }
         tr.appendChild(scoreTd);
         var actionsTd = document.createElement("td");
         actionsTd.className = "actions-cell";
@@ -959,6 +1218,8 @@
       cuisine: lastResult.cuisine,
       overall10: lastResult.r.overall10,
       metrics: lastResult.r,
+      locationScore: lastResult.locationScore || null,
+      manuales: Object.assign({}, lastManual),
     });
     saveHistory(list);
     renderHistory();

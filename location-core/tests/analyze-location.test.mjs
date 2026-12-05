@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { analizarUbicacion } from "../analyze-location.mjs";
+import { params } from "../params-node.mjs";
 import { crearAcsApi } from "../providers/acs-api.mjs";
 import { crearCensusGeocoder } from "../providers/census-geocoder.mjs";
 import { crearJobsRpc } from "../providers/jobs-rpc.mjs";
@@ -28,7 +29,7 @@ function prov(o = {}) {
   };
 }
 const entrada = { direccion: "1500 Marilla St", ciudad: "Dallas", estado: "TX", cocina: "tacos / mexicana" };
-const correr = (p = prov(), e = entrada) => analizarUbicacion(e, p, { ahora: AHORA });
+const correr = (p = prov(), e = entrada) => analizarUbicacion(e, p, { ahora: AHORA, params });
 
 test("caso base: numeros esperados y equilibrio = 5.0", async () => {
   const r = await correr();

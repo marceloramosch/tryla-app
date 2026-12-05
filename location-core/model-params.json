@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0-sin-calibrar",
+  "version": "0.2.0-sin-calibrar",
   "nota": "Todos los valores son INICIALES y no estan calibrados. Se ajustan por iteracion contra ventas reales (ver plan, punto 4). Cambiar un valor aqui cambia el resultado: subir la version.",
   "radio_millas": 1.5,
   "gasto_comida_fuera_por_residente_usd": 1500,
@@ -14,5 +14,70 @@
   "pendiente_logistica": 1.26,
   "umbral_alta": 8,
   "umbral_media": 6,
-  "umbral_inconsistencia_oferta": 3
+  "umbral_inconsistencia_oferta": 3,
+  "location_score": {
+    "nota": "TRYLA Location Score (0-100), metodologia del plan Location Intelligence. Una calificacion mayor siempre es una condicion mas favorable (tambien en renta y competencia). Los pesos son iniciales y deben calibrarse con ventas reales. Los permisos y la autorizacion del propietario son obligatorios, sin importar la puntuacion.",
+    "criterios": [
+      {
+        "id": "flujo_peatonal",
+        "nombre": "Flujo peatonal",
+        "peso": 25,
+        "origen": "estimado",
+        "fuente": "Lugares que generan trafico cerca (OpenStreetMap): gasolineras, bares, plazas, templos, estadios. No son conteos de personas."
+      },
+      {
+        "id": "flujo_vehicular",
+        "nombre": "Flujo vehicular",
+        "peso": 15,
+        "origen": "manual",
+        "fuente": "Captura manual (sera medido cuando se integre TxDOT)."
+      },
+      {
+        "id": "concentracion_laboral",
+        "nombre": "Concentracion laboral",
+        "peso": 15,
+        "origen": "medido",
+        "fuente": "Census LEHD LODES: empleos dentro del radio."
+      },
+      {
+        "id": "capacidad_consumo",
+        "nombre": "Capacidad de consumo",
+        "peso": 10,
+        "origen": "medido",
+        "fuente": "Census ACS: ingreso mediano por hogar del census tract."
+      },
+      {
+        "id": "competencia",
+        "nombre": "Competencia gastronomica",
+        "peso": 10,
+        "origen": "estimado",
+        "fuente": "Brecha demanda vs oferta del modelo (mayor = menos saturado)."
+      },
+      {
+        "id": "renta",
+        "nombre": "Costo de renta",
+        "peso": 10,
+        "origen": "manual",
+        "fuente": "Captura manual (10 = renta baja, favorable)."
+      },
+      {
+        "id": "accesibilidad",
+        "nombre": "Accesibilidad y visibilidad",
+        "peso": 10,
+        "origen": "manual",
+        "fuente": "Captura manual tras visitar el lugar."
+      },
+      {
+        "id": "infraestructura",
+        "nombre": "Infraestructura disponible",
+        "peso": 5,
+        "origen": "manual",
+        "fuente": "Captura manual: electricidad, agua, drenaje, estacionamiento."
+      }
+    ],
+    "empleos_pleno": 60000,
+    "ingreso_pleno_usd": 120000,
+    "umbral_alto": 80,
+    "umbral_medio": 65
+  }
 }

@@ -1,3 +1,4 @@
+import { mapearFilaEmpleos } from "./mapeo.mjs";
 // Empleos (LODES) desde Supabase con la funcion li_jobs_near. Requiere sesion (JWT de un usuario autenticado).
 export function crearJobsRpc({ url, key, jwt, fetchImpl = fetch }) {
   return async function jobs(lat, lon, radio) {
@@ -9,11 +10,6 @@ export function crearJobsRpc({ url, key, jwt, fetchImpl = fetch }) {
       signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) throw new Error(`li_jobs_near respondio ${res.status}`);
-    const fila = (await res.json())[0];
-    if (!fila || Number(fila.blocks) === 0) return null;
-    return {
-      data: { empleos: Number(fila.jobs), empleos_comida: Number(fila.food_jobs), empleos_comercio: Number(fila.retail_jobs), bloques: Number(fila.blocks), anio: 2024 },
-      evidencia: { fuente: "US Census Bureau (LEHD)", dataset: "LODES8 WAC (S000, JT00)", version: "2024", url: "https://lehd.ces.census.gov/data/lodes/" },
-    };
+    return mapearFilaEmpleos((await res.json())[0]);
   };
 }

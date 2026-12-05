@@ -7,6 +7,7 @@
 //   JOBS_CSV                          rutas de li_jobs_parte*.csv, separadas por coma (empleos sin base de datos)
 import { readFileSync } from "node:fs";
 import { analizarUbicacion } from "./analyze-location.mjs";
+import { params } from "./params-node.mjs";
 import { crearCensusGeocoder } from "./providers/census-geocoder.mjs";
 import { crearSupabasePlaces } from "./providers/supabase-places.mjs";
 import { crearAcsApi } from "./providers/acs-api.mjs";
@@ -32,5 +33,5 @@ const proveedores = {
   acs: process.env.CENSUS_API_KEY ? crearAcsApi({ key: process.env.CENSUS_API_KEY }) : undefined,
   jobs: process.env.JOBS_CSV ? crearJobsCsv(process.env.JOBS_CSV.split(",")) : process.env.SUPABASE_USER_JWT ? crearJobsRpc({ url, key, jwt: process.env.SUPABASE_USER_JWT }) : undefined,
 };
-const r = await analizarUbicacion({ direccion: pos[0], ciudad: pos[1], estado: flag("estado"), zona: flag("zona"), cocina: flag("cocina") }, proveedores);
+const r = await analizarUbicacion({ direccion: pos[0], ciudad: pos[1], estado: flag("estado"), zona: flag("zona"), cocina: flag("cocina") }, proveedores, { params });
 console.log(JSON.stringify(r, null, 2));

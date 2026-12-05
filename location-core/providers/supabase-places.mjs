@@ -1,3 +1,4 @@
+import { EVIDENCIA_LUGARES, mapearCobertura } from "./mapeo.mjs";
 // Lugares (li_places) y zonas cubiertas (li_coverage_areas) desde Supabase.
 // Usa la llave PUBLICA (anon): estas dos tablas son de lectura abierta.
 const MI_POR_GRADO_LAT = 69;
@@ -26,17 +27,12 @@ export function crearSupabasePlaces({ url, key, fetchImpl = fetch }) {
       const data = await leerTodo(fetchImpl, `${url}/rest/v1/li_places?${q}`, headers);
       return {
         data,
-        evidencia: { fuente: "OpenStreetMap via Geoapify", dataset: "li_places", version: "carga sep-oct 2026", url: "https://www.geoapify.com/places-api/" },
+        evidencia: EVIDENCIA_LUGARES,
       };
     },
     async coverage(lat, lon) {
       if (!zonas) zonas = await leerTodo(fetchImpl, `${url}/rest/v1/li_coverage_areas?select=area_name,bbox,pulled_at&order=area_name`, headers);
-      const z = zonas.find((r) => lat >= r.bbox.south && lat <= r.bbox.north && lon >= r.bbox.west && lon <= r.bbox.east);
-      if (!z) return null;
-      return {
-        data: { area_name: z.area_name, pulled_at: z.pulled_at },
-        evidencia: { fuente: "Tryla", dataset: "li_coverage_areas", version: String(z.pulled_at).slice(0, 10), url: "supabase:li_coverage_areas" },
-      };
+      return mapearCobertura(zonas, lat, lon);
     },
   };
 }
