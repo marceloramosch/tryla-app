@@ -798,6 +798,210 @@
     return { cellsChecked: cells.length, cellsGreen: group.getLayers().length };
   }
 
+
+  // ===== Mapa de calor (capas: empleos, empleos de comida, lugares que generan trafico, competencia) =====
+  // Capa propia sobre canvas (sin plugins externos). Los datos se piden solo para lo que se ve en el mapa
+  // y solo a partir de cierto acercamiento, para que no se ponga lenta.
+  var HEAT_MIN_ZOOM = 12;
+  var HEAT_PAGE = 1000;
+  var HEAT_KINDS = {
+    jobs: {
+      label: "Empleos", origin: "medido", maxPages: 6, radiusM: 330,
+      source: "Census LEHD LODES 2024. Muestra donde trabaja la gente, no por donde pasa.",
+      unit: "bloques", note: "los bloques con mas empleos de la vista",
+    },
+    foodjobs: {
+      label: "Empleos de comida", origin: "medido", maxPages: 6, radiusM: 330,
+      source: "Census LEHD LODES 2024, alojamiento y servicio de comida. Muestra donde trabaja la gente, no por donde pasa.",
+      unit: "bloques", note: "los bloques con mas empleos de comida de la vista",
+    },
+    traffic: {
+      label: "Lugares que generan trafico", origin: "indirecto", maxPages: 8, radiusM: 280,
+      source: "OpenStreetMap: gasolineras, bares, plazas, templos, estadios y entretenimiento. No son conteos de personas.",
+      unit: "lugares", note: "los primeros lugares de la vista",
+    },
+    compete: {
+      label: "Competencia (restaurantes)", origin: "oferta", maxPages: 8, radiusM: 280,
+      source: "OpenStreetMap: restaurantes. Mas calor = zona mas saturada de oferta.",
+      unit: "restaurantes", note: "los primeros restaurantes de la vista",
+    },
+  };
+  var HEAT_TRAFFIC_CATEGORIES = ["fuel", "worship", "stadium", "mall", "entertainment", "bar", "nightclub"];
+
+  // Paleta del frio al caliente (azul de la marca -> turquesa -> amarillo -> naranja -> rojo).
+  var HEAT_STOPS = [
+    [0.00, [91, 84, 255, 0]], [0.12, [91, 84, 255, 70]], [0.35, [61, 200, 215, 130]],
+    [0.58, [246, 212, 74, 175]], [0.80, [242, 140, 40, 205]], [1.00, [215, 38, 61, 225]],
+  ];
+  var heatPalette = null;
+  function getHeatPalette() {
+    if (heatPalette) return heatPalette;
+    heatPalette = [];
+    for (var i = 0; i < 256; i++) {
+      var x = i / 255, a = HEAT_STOPS[0], b = HEAT_STOPS[HEAT_STOPS.length - 1];
+      for (var s = 1; s < HEAT_STOPS.length; s++) {
+        if (x <= HEAT_STOPS[s][0]) { a = HEAT_STOPS[s - 1]; b = HEAT_STOPS[s]; break; }
+      }
+      var f = b[0] === a[0] ? 0 : (x - a[0]) / (b[0] - a[0]);
+      heatPalette.push([0, 1, 2, 3].map(function (k) { return Math.round(a[1][k] + (b[1][k] - a[1][k]) * f); }));
+    }
+    return heatPalette;
+  }
+  function heatGradientCss() {
+    return "linear-gradient(90deg," + HEAT_STOPS.map(function (s) {
+      var c = s[1];
+      return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + Math.max(0.15, c[3] / 255).toFixed(2) + ") " + Math.round(s[0] * 100) + "%";
+    }).join(",") + ")";
+  }
+
+  var heatLayers = new WeakMap();
+  var HeatClass = null;
+  function getHeatClass() {
+    if (HeatClass) return HeatClass;
+    var L = window.L;
+    HeatClass = L.Layer.extend({
+      initialize: function (points, opts) { this._points = points || []; this._opts = opts || {}; },
+      setPoints: function (points) { this._points = points || []; if (this._map) this._draw(); },
+      onAdd: function (map) {
+        this._map = map;
+        this._canvas = L.DomUtil.create("canvas", "tli-heat leaflet-zoom-hide");
+        map.getPane("overlayPane").appendChild(this._canvas);
+        map.on("moveend zoomend resize", this._reset, this);
+        this._reset();
+      },
+      onRemove: function (map) {
+        map.off("moveend zoomend resize", this._reset, this);
+        if (this._canvas && this._canvas.parentNode) this._canvas.parentNode.removeChild(this._canvas);
+        this._canvas = null;
+      },
+      _reset: function () {
+        if (!this._canvas) return;
+        var size = this._map.getSize();
+        this._canvas.width = size.x;
+        this._canvas.height = size.y;
+        L.DomUtil.setPosition(this._canvas, this._map.containerPointToLayerPoint([0, 0]));
+        this._draw();
+      },
+      _draw: function () {
+        var map = this._map, cv = this._canvas;
+        if (!cv) return;
+        var size = map.getSize(), w = size.x, h = size.y, ctx = cv.getContext("2d", { willReadFrequently: true });
+        ctx.clearRect(0, 0, w, h);
+        var pts = this._points;
+        if (!pts.length || !w || !h) return;
+        var mpp = 156543.03392 * Math.cos(map.getCenter().lat * Math.PI / 180) / Math.pow(2, map.getZoom());
+        var r = clamp((this._opts.radiusM || 300) / mpp, 7, 70), R = Math.ceil(r), K = 2 * R + 1;
+        // Nucleo suave (cuartico): cada punto reparte su peso en un circulo de radio r.
+        var kernel = new Float32Array(K * K);
+        for (var ky = -R; ky <= R; ky++) {
+          for (var kx = -R; kx <= R; kx++) {
+            var dd = Math.sqrt(kx * kx + ky * ky) / r;
+            kernel[(ky + R) * K + (kx + R)] = dd < 1 ? (1 - dd * dd) * (1 - dd * dd) : 0;
+          }
+        }
+        // Peso de cada punto relativo al percentil 95 (un solo bloque enorme no apaga a los demas).
+        var ws = pts.map(function (p) { return p.w; }).sort(function (a, b) { return a - b; });
+        var ref = ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.95))] || 1;
+        var acc = new Float32Array(w * h), max = 0;
+        pts.forEach(function (p) {
+          var pt = map.latLngToContainerPoint([p.lat, p.lon]);
+          var cx = Math.round(pt.x), cy = Math.round(pt.y);
+          if (cx < -R || cy < -R || cx > w + R || cy > h + R) return;
+          var wn = clamp(p.w / ref, 0.05, 1);
+          for (var dy = -R; dy <= R; dy++) {
+            var y = cy + dy;
+            if (y < 0 || y >= h) continue;
+            for (var dx = -R; dx <= R; dx++) {
+              var x = cx + dx;
+              if (x < 0 || x >= w) continue;
+              var kv = kernel[(dy + R) * K + (dx + R)];
+              if (kv) { var v = (acc[y * w + x] += kv * wn); if (v > max) max = v; }
+            }
+          }
+        });
+        if (!max) return;
+        // Escala automatica: el percentil 98 de lo que se ve llega al rojo, asi siempre hay contraste.
+        var BINS = 512, hist = new Uint32Array(BINS), total = 0;
+        for (var i = 0; i < acc.length; i++) {
+          if (acc[i] > 0) { hist[Math.min(BINS - 1, Math.floor(acc[i] / max * BINS))]++; total++; }
+        }
+        var cut = total * 0.98, run = 0, top = BINS - 1;
+        for (var bI = 0; bI < BINS; bI++) { run += hist[bI]; if (run >= cut) { top = bI + 1; break; } }
+        var scale = (top / BINS) * max || max;
+        var img = ctx.createImageData(w, h), d = img.data, pal = getHeatPalette();
+        for (var j = 0; j < acc.length; j++) {
+          var val = acc[j];
+          if (!val) continue;
+          var c = pal[Math.round(Math.pow(Math.min(1, val / scale), 0.85) * 255)];
+          var o = j * 4;
+          d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = c[3];
+        }
+        ctx.putImageData(img, 0, 0);
+      },
+    });
+    return HeatClass;
+  }
+
+  async function fetchPaged(build, maxPages) {
+    var rows = [];
+    for (var i = 0; i < maxPages; i++) {
+      var r = await build().range(i * HEAT_PAGE, (i + 1) * HEAT_PAGE - 1);
+      if (r.error) throw r.error;
+      var got = r.data || [];
+      rows = rows.concat(got);
+      if (got.length < HEAT_PAGE) return { rows: rows, truncated: false };
+    }
+    return { rows: rows, truncated: true };
+  }
+
+  // Pide los datos de lo que se ve (con un margen) y los convierte a puntos { lat, lon, w }.
+  async function fetchHeatPoints(sbClient, kind, bounds) {
+    var cfg = HEAT_KINDS[kind];
+    var padLat = (bounds.getNorth() - bounds.getSouth()) * 0.15, padLon = (bounds.getEast() - bounds.getWest()) * 0.15;
+    var s = bounds.getSouth() - padLat, n = bounds.getNorth() + padLat, w = bounds.getWest() - padLon, e = bounds.getEast() + padLon;
+    var out;
+    if (kind === "jobs" || kind === "foodjobs") {
+      var col = kind === "jobs" ? "jobs" : "food_jobs";
+      out = await fetchPaged(function () {
+        return sbClient.from("li_jobs").select("lat,lon,jobs,food_jobs")
+          .gte("lat", s).lte("lat", n).gte("lon", w).lte("lon", e).gt(col, 0)
+          .order(col, { ascending: false });
+      }, cfg.maxPages);
+      return { points: out.rows.map(function (r) { return { lat: r.lat, lon: r.lon, w: Number(r[col]) || 0 }; }), truncated: out.truncated };
+    }
+    out = await fetchPaged(function () {
+      var q = sbClient.from("li_places").select("category,lat,lon")
+        .gte("lat", s).lte("lat", n).gte("lon", w).lte("lon", e);
+      q = kind === "compete" ? q.eq("category", "restaurant") : q.in("category", HEAT_TRAFFIC_CATEGORIES);
+      return q.order("id", { ascending: true });
+    }, cfg.maxPages);
+    return { points: out.rows.map(function (r) { return { lat: r.lat, lon: r.lon, w: 1 }; }), truncated: out.truncated };
+  }
+
+  function clearHeat(map) {
+    var old = heatLayers.get(map);
+    if (old) { map.removeLayer(old); heatLayers.delete(map); }
+  }
+
+  // Dibuja la capa pedida para lo que se ve ahora. Devuelve { ok, reason?, count, truncated }.
+  async function setHeat(sbClient, map, kind) {
+    var cfg = HEAT_KINDS[kind];
+    if (!cfg) { clearHeat(map); return { ok: false, reason: "kind" }; }
+    if (map.getZoom() < HEAT_MIN_ZOOM) { clearHeat(map); return { ok: false, reason: "zoom", minZoom: HEAT_MIN_ZOOM }; }
+    var res = await fetchHeatPoints(sbClient, kind, map.getBounds());
+    if (map.getZoom() < HEAT_MIN_ZOOM) { clearHeat(map); return { ok: false, reason: "zoom", minZoom: HEAT_MIN_ZOOM }; }
+    var layer = heatLayers.get(map);
+    if (!layer) {
+      layer = new (getHeatClass())(res.points, { radiusM: cfg.radiusM });
+      heatLayers.set(map, layer);
+      layer.addTo(map);
+    } else {
+      layer._opts.radiusM = cfg.radiusM;
+      layer.setPoints(res.points);
+    }
+    return { ok: true, count: res.points.length, truncated: res.truncated };
+  }
+
   window.TrylaLocationIntel = {
     scoreFor: scoreFor,
     scoreForReal: scoreForReal,
@@ -814,6 +1018,11 @@
     getMap: getMap,
     plotOpportunityGrid: plotOpportunityGrid,
     clearOpportunityGrid: clearOpportunityGrid,
+    setHeat: setHeat,
+    clearHeat: clearHeat,
+    HEAT_KINDS: HEAT_KINDS,
+    HEAT_MIN_ZOOM: HEAT_MIN_ZOOM,
+    heatGradientCss: heatGradientCss,
   };
 })();
 
@@ -1125,6 +1334,79 @@
     });
     cuisineEl.addEventListener("change", function () {
       if (opportunityActive) runOpportunityGrid();
+    });
+  }
+
+  // ----- Mapa de calor: una capa a la vez, se actualiza al mover o acercar el mapa -----
+  var heatBox = document.getElementById("liHeat");
+  var heatKind = null, heatSeq = 0, heatTimer = null;
+  var HEAT_ORIGIN_TXT = { medido: "medido", indirecto: "indirecto", oferta: "oferta" };
+  function heatStatus(msg) {
+    var s = document.getElementById("liHeatStatus");
+    if (s) s.textContent = msg || "";
+  }
+  function heatLegend(kind) {
+    var box = document.getElementById("liHeatLegend");
+    if (!box) return;
+    if (!kind) { box.hidden = true; return; }
+    var cfg = TLI.HEAT_KINDS[kind];
+    document.getElementById("liHeatBar").style.background = TLI.heatGradientCss();
+    var o = document.getElementById("liHeatOrigin");
+    o.textContent = HEAT_ORIGIN_TXT[cfg.origin];
+    o.className = "li-ls-badge li-ls-" + cfg.origin;
+    document.getElementById("liHeatSrc").textContent = cfg.source;
+    box.hidden = false;
+  }
+  async function refreshHeat() {
+    if (!heatKind) return;
+    var map = TLI.getMap(mapEl);
+    if (!map) { heatStatus("El mapa todavia esta cargando, intenta de nuevo en un momento."); return; }
+    bindHeatMap(map); // ya enlazado en clics anteriores: no hace nada
+    var sb = getSbClient();
+    if (!sb) { heatStatus("Necesitas estar conectado a la nube para ver el mapa de calor."); return; }
+    var kind = heatKind, seq = ++heatSeq, cfg = TLI.HEAT_KINDS[kind];
+    heatStatus("Cargando " + cfg.label.toLowerCase() + "...");
+    try {
+      var r = await TLI.setHeat(sb, map, kind);
+      if (seq !== heatSeq || kind !== heatKind) return; // llego una peticion mas nueva
+      if (!r.ok && r.reason === "zoom") heatStatus("Acerca el mapa (nivel " + r.minZoom + " o mas) para ver este mapa de calor.");
+      else if (r.ok && r.count === 0) heatStatus("No hay datos de esta capa en lo que se ve del mapa.");
+      else if (r.ok) heatStatus(r.count.toLocaleString("en-US") + " " + cfg.unit + " en la vista" + (r.truncated ? ". Hay mas de los que caben: se muestran " + cfg.note + "; acerca el mapa para ver mas detalle." : "."));
+    } catch (e) {
+      if (seq !== heatSeq) return;
+      console.warn("No se pudo cargar el mapa de calor:", e);
+      heatStatus("No se pudo cargar el mapa de calor. Revisa tu conexion e intenta de nuevo.");
+    }
+  }
+  function bindHeatMap(map) {
+    if (map.__heatWired) return;
+    map.__heatWired = true;
+    map.on("moveend", function () {
+      if (!heatKind) return;
+      clearTimeout(heatTimer);
+      heatTimer = setTimeout(refreshHeat, 450);
+    });
+  }
+  if (heatBox) {
+    heatBox.addEventListener("click", function (ev) {
+      var btn = ev.target.closest ? ev.target.closest(".li-heat-btn") : null;
+      if (!btn) return;
+      var map = TLI.getMap(mapEl);
+      var kind = btn.getAttribute("data-heat");
+      heatKind = heatKind === kind ? null : kind;
+      Array.prototype.forEach.call(heatBox.querySelectorAll(".li-heat-btn"), function (b) {
+        var on = b.getAttribute("data-heat") === heatKind;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      heatLegend(heatKind);
+      if (!heatKind) {
+        heatSeq++;
+        if (map) TLI.clearHeat(map);
+        heatStatus("");
+        return;
+      }
+      refreshHeat();
     });
   }
 

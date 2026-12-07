@@ -21,6 +21,8 @@
     "Agrega campos extra que necesites guardar por cliente, ej. \"Presupuesto estimado\" o \"Tamano de trailer\".": "Add extra fields you need to store per client, e.g. \"Estimated budget\" or \"Trailer size\".",
     "Ajuste demográfico": "Demographic fit", "Analizar una ubicación": "Analyze a location", "Analizar →": "Analyze →",
     "Análisis guardados": "Saved analyses",
+    "Mapa de calor": "Heat map", "Empleos": "Jobs", "Empleos de comida": "Food-service jobs", "Lugares que generan tráfico": "Traffic-generating places",
+    "Competencia (restaurantes)": "Competition (restaurants)", "Menos": "Less",
     "Demanda vs oferta": "Demand vs supply", "Criterio": "Criterion", "Peso": "Weight", "Valor 0-10": "Value 0-10", "Puntos": "Points",
     "Origen": "Source", "medido": "measured", "estimado": "estimated", "manual": "manual", "Provisional": "Provisional",
     "Alto": "High", "Medio": "Medium", "Bajo": "Low", "Flujo peatonal": "Foot traffic", "Flujo vehicular": "Vehicle traffic",
