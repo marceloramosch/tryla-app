@@ -1418,12 +1418,41 @@
     }
   }
 
+  // Devuelve false si el navegador no pudo guardar (memoria llena o bloqueada).
   function saveHistory(list) {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+      return true;
+    } catch (e) {
+      console.warn("No se pudo guardar el historial:", e);
+      return false;
+    }
+  }
+
+  // Resultado sin la lista de lugares cercanos (pesa mucho y no se necesita en el historial).
+  function slimMetrics(r) {
+    var o = {};
+    Object.keys(r).forEach(function (k) { if (k !== "nearby") o[k] = r[k]; });
+    return o;
+  }
+  function makeItem(address, cuisine, point, r, ls, manuales, client) {
+    return {
+      id: "li" + Date.now() + Math.floor(Math.random() * 1000),
+      ts: Date.now(),
+      client: client || "",
+      address: address,
+      cuisine: cuisine,
+      overall10: r.overall10,
+      metrics: slimMetrics(r),
+      locationScore: ls || null,
+      manuales: Object.assign({}, manuales || {}),
+      point: point ? { lat: point.lat, lon: point.lon } : null,
+    };
   }
 
   function renderHistory() {
     var list = loadHistory();
+    renderRank();
     if (!historyBody) return;
     if (list.length === 0) {
       historyBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#7c8aa6;">Sin analisis guardados todavia</td></tr>';
@@ -1472,6 +1501,170 @@
       });
   }
 
+
+  // ----- Candidatas: ranking de los analisis guardados por Location Score -----
+  function hasLs(i) { return !!(i.locationScore && typeof i.locationScore.score_0_100 === "number"); }
+  function rankedItems() {
+    var all = loadHistory(), ranked = all.filter(hasLs);
+    var only = document.getElementById("liRankComplete");
+    if (only && only.checked) ranked = ranked.filter(function (i) { return !i.locationScore.provisional; });
+    ranked.sort(function (a, b) { return (b.locationScore.score_0_100 - a.locationScore.score_0_100) || ((b.overall10 || 0) - (a.overall10 || 0)); });
+    return { list: ranked, total: all.length, without: all.filter(function (i) { return !hasLs(i); }).length };
+  }
+  function renderRank() {
+    var body = document.getElementById("liRankTable");
+    if (!body) return;
+    var sel = document.getElementById("liRankTop");
+    var limit = sel && sel.value === "all" ? Infinity : 10;
+    var r = rankedItems();
+    body.textContent = "";
+    if (!r.list.length) {
+      var tr0 = el("tr"), td0 = el("td", null, "Todavia no hay analisis con Location Score. Guarda un analisis o usa \"Analizar varias direcciones a la vez\".");
+      td0.colSpan = 8; td0.style.textAlign = "center"; td0.style.color = "#7c8aa6";
+      tr0.appendChild(td0); body.appendChild(tr0);
+    }
+    r.list.slice(0, limit).forEach(function (item, idx) {
+      var tr = el("tr");
+      var tdN = el("td", null, String(idx + 1));
+      if (idx < 10) { tdN.appendChild(document.createTextNode(" ")); tdN.appendChild(el("span", "li-ls-badge li-ls-medido", "TOP")); }
+      tr.appendChild(tdN);
+      tr.appendChild(el("td", null, item.address || ""));
+      tr.appendChild(el("td", null, item.client || "—"));
+      tr.appendChild(el("td", null, item.cuisine || ""));
+      var ls = item.locationScore;
+      tr.appendChild(el("td", "li-rank-ls", ls.score_0_100.toFixed(1) + (ls.provisional ? "*" : "")));
+      tr.appendChild(el("td", null, typeof item.overall10 === "number" ? item.overall10.toFixed(1) + "/10" : "—"));
+      tr.appendChild(el("td", null, typeof ls.cobertura_pct === "number" ? Math.round(ls.cobertura_pct) + "%" : "—"));
+      var tdA = el("td", "actions-cell");
+      var ver = el("button", "btn-small", "Ver");
+      ver.type = "button";
+      ver.addEventListener("click", function () { openSaved(item); });
+      tdA.appendChild(ver);
+      tr.appendChild(tdA);
+      body.appendChild(tr);
+    });
+    var note = document.getElementById("liRankNote");
+    if (note) {
+      var parts = [];
+      if (r.list.length) parts.push("Mostrando " + Math.min(limit, r.list.length) + " de " + r.list.length + " candidatas con Location Score");
+      if (r.without) parts.push(r.without + " guardadas sin Location Score (anteriores al score o sin datos reales)");
+      note.textContent = parts.join(". ") + (parts.length ? "." : "");
+    }
+  }
+
+  // Abre un analisis guardado: lo vuelve a correr (datos frescos) y recupera sus criterios manuales.
+  async function openSaved(item) {
+    addressEl.value = item.address || "";
+    var point = item.point && Number.isFinite(item.point.lat) ? item.point : await TLI.geocode(item.address || "");
+    await analyze(item.address || "", point);
+    if (lastResult && item.manuales) {
+      lastManual = Object.assign({}, item.manuales);
+      lastResult.manuales = lastManual;
+      if (lastResult.r && lastResult.r.real) renderCore(lastResult.r);
+    }
+    if (clientNameEl) clientNameEl.value = item.client || "";
+  }
+
+  function csvCell(v) {
+    var s = String(v == null ? "" : v);
+    // Evita inyeccion de formulas en Excel/Sheets: celdas que empiezan con = + - @ se prefijan con '
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function exportRankCsv() {
+    var r = rankedItems();
+    var rows = [["Posicion", "Direccion", "Cliente", "Cocina", "Location Score", "Provisional", "Cobertura %", "Opportunity 0-10", "Brecha demanda/oferta 0-10", "Empleos cercanos", "Fecha"]];
+    r.list.forEach(function (i, idx) {
+      var core = i.metrics && i.metrics.core;
+      var d = new Date(i.ts);
+      rows.push([idx + 1, i.address, i.client, i.cuisine, i.locationScore.score_0_100, i.locationScore.provisional ? "si" : "no",
+        i.locationScore.cobertura_pct, i.overall10,
+        core && core.brecha && core.brecha.score_0_10 != null ? core.brecha.score_0_10 : "",
+        core && core.demanda && core.demanda.empleos != null ? core.demanda.empleos : "",
+        isNaN(d) ? "" : d.toISOString().slice(0, 10)]);
+    });
+    var csv = "﻿" + rows.map(function (row) { return row.map(csvCell).join(","); }).join("\r\n");
+    var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "tryla-candidatas-" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  // ----- Analizar varias direcciones: una por segundo (limite de Nominatim), cancelable -----
+  var BATCH_MAX = 60, batchBusy = false, batchCancel = false;
+  function batchStatus(msg, fails) {
+    var s = document.getElementById("liBatchStatus"), ul = document.getElementById("liBatchFails");
+    if (s) s.textContent = msg || "";
+    if (ul) {
+      ul.textContent = "";
+      (fails || []).slice(0, 12).forEach(function (f) { ul.appendChild(el("li", null, f)); });
+      if ((fails || []).length > 12) ul.appendChild(el("li", null, "y " + (fails.length - 12) + " mas"));
+    }
+  }
+  async function runBatch() {
+    if (batchBusy) return;
+    var sb = getSbClient();
+    if (!sb) { batchStatus("Necesitas estar conectado a la nube para analizar direcciones."); return; }
+    var seen = {}, lines = [];
+    (document.getElementById("liBatchText").value || "").split(/\r?\n/).forEach(function (l) {
+      var a = l.trim(), k = a.toLowerCase();
+      if (a && !seen[k]) { seen[k] = true; lines.push(a.slice(0, 200)); }
+    });
+    if (!lines.length) { batchStatus("Pega una direccion por linea."); return; }
+    if (lines.length > BATCH_MAX) { batchStatus("Maximo " + BATCH_MAX + " direcciones por lote (pegaste " + lines.length + ")."); return; }
+    batchBusy = true; batchCancel = false;
+    document.getElementById("liBatchRun").disabled = true;
+    document.getElementById("liBatchCancel").hidden = false;
+    var cuisine = cuisineEl.value, done = 0, skipped = 0, failed = [], existing = {};
+    loadHistory().forEach(function (i) { existing[String(i.address || "").toLowerCase()] = true; });
+    for (var i = 0; i < lines.length && !batchCancel; i++) {
+      var addr = lines[i];
+      if (existing[addr.toLowerCase()]) { skipped++; continue; }
+      batchStatus("Analizando " + (i + 1) + " de " + lines.length + ": " + addr, failed);
+      var t0 = Date.now();
+      try {
+        var point = await TLI.geocode(addr);
+        if (!point) {
+          failed.push(addr + " (no se encontro la direccion)");
+        } else {
+          var r = await TLI.scoreForReal(sb, point, cuisine, addr);
+          if (!r) {
+            failed.push(addr + " (sin lugares cargados en esa zona)");
+          } else {
+            var list = loadHistory();
+            list.push(makeItem(addr, cuisine, point, r, TLI.locationScoreFor(r, {}), {}, ""));
+            if (!saveHistory(list)) { failed.push(addr + " (memoria del navegador llena; se detuvo el lote)"); break; }
+            done++;
+            renderHistory();
+          }
+        }
+      } catch (e) {
+        failed.push(addr + " (error: " + String(e && e.message ? e.message : "desconocido").slice(0, 80) + ")");
+      }
+      var wait = 1100 - (Date.now() - t0);
+      if (wait > 0 && i < lines.length - 1 && !batchCancel) await new Promise(function (res) { setTimeout(res, wait); });
+    }
+    batchBusy = false;
+    document.getElementById("liBatchRun").disabled = false;
+    document.getElementById("liBatchCancel").hidden = true;
+    batchStatus((batchCancel ? "Cancelado. " : "Listo. ") + done + " guardadas" + (skipped ? ", " + skipped + " ya estaban" : "") + (failed.length ? ", " + failed.length + " con problema" : "") + ".", failed);
+  }
+  var batchRunBtn = document.getElementById("liBatchRun");
+  if (batchRunBtn) {
+    batchRunBtn.addEventListener("click", runBatch);
+    document.getElementById("liBatchCancel").addEventListener("click", function () { batchCancel = true; });
+  }
+  ["liRankComplete", "liRankTop"].forEach(function (id) {
+    var e = document.getElementById(id);
+    if (e) e.addEventListener("change", renderRank);
+  });
+  var rankCsvBtn = document.getElementById("liRankCsv");
+  if (rankCsvBtn) rankCsvBtn.addEventListener("click", exportRankCsv);
+
   analyzeBtn.addEventListener("click", async function () {
     var address = (addressEl.value || "").trim();
     if (!address) {
@@ -1492,18 +1685,11 @@
   saveBtn.addEventListener("click", function () {
     if (!lastResult) return;
     var list = loadHistory();
-    list.push({
-      id: "li" + Date.now(),
-      ts: Date.now(),
-      client: (clientNameEl.value || "").trim(),
-      address: lastResult.address,
-      cuisine: lastResult.cuisine,
-      overall10: lastResult.r.overall10,
-      metrics: lastResult.r,
-      locationScore: lastResult.locationScore || null,
-      manuales: Object.assign({}, lastManual),
-    });
-    saveHistory(list);
+    list.push(makeItem(lastResult.address, lastResult.cuisine, lastResult.point, lastResult.r, lastResult.locationScore, lastManual, (clientNameEl.value || "").trim()));
+    if (!saveHistory(list)) {
+      alert("No se pudo guardar: la memoria del navegador esta llena. Elimina analisis viejos e intenta de nuevo.");
+      return;
+    }
     renderHistory();
   });
 
