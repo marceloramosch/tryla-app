@@ -18,7 +18,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Tryla CRM">
-<link rel="stylesheet" href="../location-intel.css?v=20261208a">
+<link rel="stylesheet" href="../location-intel.css?v=20261208d">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <style>
   @font-face{font-family:'Unbounded';src:url('../fonts/unbounded-800.woff2') format('woff2');font-weight:800;font-display:swap;}
@@ -1341,7 +1341,8 @@
   @media print{
     *{ -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; color-adjust:exact !important; }
     header, .tabs, .layout, .actions, .panel, .pipeline-board, footer, #novaCloudChip, .preview-actions,
-    .lead-drawer, .lead-drawer-backdrop, .quote-view, .quote-view-backdrop, .avisos-modal, .avisos-backdrop, .task-reminder, .card-tooltip, .call-outcome-popover, #quickToast{ display:none !important; }
+    .lead-drawer, .lead-drawer-backdrop, .quote-view, .quote-view-backdrop, .avisos-modal, .avisos-backdrop, .task-reminder, .card-tooltip, .call-outcome-popover, #quickToast,
+    .pm-toast, .bp-toast, .li-attrib{ display:none !important; }
     #previewWrap{ display:block !important; margin:0; }
     #previewDoc{ border:none; padding:0; max-width:none; zoom:1 !important; width:auto !important; }
     .bottom-nav, .bn-sheet, .bn-sheet-backdrop{ display:none !important; }
@@ -2091,6 +2092,7 @@
       <div class="actions" style="margin-top:14px;">
         <button class="primary" id="liSaveBtn" type="button">Guardar an&aacute;lisis</button>
         <button type="button" id="liIncludeQuoteBtn">+ Incluir en cotizaci&oacute;n</button>
+        <button type="button" id="liReportBtn">Reporte PDF</button>
       </div>
     </div>
 
@@ -2624,24 +2626,24 @@
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0" integrity="sha384-UagCvVPT5XXA0Hx+nJYUAGBFseHT9zBgpJMSebsAxl9lciTwbT+39j5VfRjdP5Tp" crossorigin="anonymous"></script>
-<script src="../supabase-config.js?v=20261208a"></script>
-<script src="../cloud-store.js?v=20261208a"></script>
-<script src="../sites-store.js?v=20261208a"></script>
-<script src="../shared-quotes-store.js?v=20261208a"></script>
-<script src="../client-portal-store.js?v=20261208a"></script>
-<script src="../sites-builder.js?v=20261208a"></script>
-<script src="../data/trailers.js?v=20261208a"></script>
-<script src="../data/components.js?v=20261208a"></script>
-<script src="../blueprint-data.js?v=20261208a"></script>
-<script src="../blueprints.js?v=20261208a"></script>
-<script src="../weekly-report.js?v=20261208a"></script>
-<script src="../my-panel.js?v=20261208a"></script>
-<script src="../crm-i18n.js?v=20261208a"></script>
-<script src="../data/equipment-i18n.js?v=20261208a"></script>
-<script src="../data/method.js?v=20261208a"></script>
-<script src="../tryla-app.js?v=20261208a"></script>
+<script src="../supabase-config.js?v=20261208d"></script>
+<script src="../cloud-store.js?v=20261208d"></script>
+<script src="../sites-store.js?v=20261208d"></script>
+<script src="../shared-quotes-store.js?v=20261208d"></script>
+<script src="../client-portal-store.js?v=20261208d"></script>
+<script src="../sites-builder.js?v=20261208d"></script>
+<script src="../data/trailers.js?v=20261208d"></script>
+<script src="../data/components.js?v=20261208d"></script>
+<script src="../blueprint-data.js?v=20261208d"></script>
+<script src="../blueprints.js?v=20261208d"></script>
+<script src="../weekly-report.js?v=20261208d"></script>
+<script src="../my-panel.js?v=20261208d"></script>
+<script src="../crm-i18n.js?v=20261208d"></script>
+<script src="../data/equipment-i18n.js?v=20261208d"></script>
+<script src="../data/method.js?v=20261208d"></script>
+<script src="../tryla-app.js?v=20261208d"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-<script src="../location-intel.js?v=20261208a"></script>
+<script src="../location-intel.js?v=20261208d"></script>
 <script>
   // Registra el service worker para que el CRM se pueda instalar como app
   // (icono en pantalla de inicio, abre sin barra del navegador, carga al instante).

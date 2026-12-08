@@ -80,9 +80,10 @@
       import(u("analyze-location.mjs")),
       import(u("location-score.mjs")),
       import(u("providers/mapeo.mjs")),
+      import(u("location-report.mjs")),
       fetch(u("model-params.json")).then(function (r) { if (!r.ok) throw new Error("model-params.json " + r.status); return r.json(); }),
     ]).then(function (a) {
-      coreMods = { analizar: a[0].analizarUbicacion, calcularScore: a[1].calcularLocationScore, mapeo: a[2], params: a[3] };
+      coreMods = { analizar: a[0].analizarUbicacion, calcularScore: a[1].calcularLocationScore, mapeo: a[2], reportHtml: a[3].locationReportHtml, params: a[4] };
       return coreMods;
     }).catch(function (e) {
       console.warn("Motor location-core no disponible:", e);
@@ -113,7 +114,7 @@
       geocode: async function () {
         return {
           data: { lat: point.lat, lon: point.lon, direccion_normalizada: label.slice(0, 200), tract: null, condado: null, confianza: 1 },
-          evidencia: { fuente: "Punto elegido (mapa o direccion buscada)", dataset: "coordenadas", version: "n/a", url: "https://nominatim.openstreetmap.org/" },
+          evidencia: { fuente: "Punto elegido (mapa o dirección buscada)", dataset: "coordenadas", version: "n/a", url: "https://nominatim.openstreetmap.org/" },
         };
       },
       places: async function () { return { data: got.places, evidencia: cm.mapeo.EVIDENCIA_LUGARES }; },
@@ -1006,6 +1007,8 @@
     scoreFor: scoreFor,
     scoreForReal: scoreForReal,
     locationScoreFor: locationScoreFor,
+    // HTML del reporte de una ubicacion (null si el motor no cargo).
+    reportHtml: function (d) { return coreMods ? coreMods.reportHtml(d) : null; },
     insightsForReal: insightsForReal,
     tier: tier,
     insightsFor: insightsFor,
@@ -1338,6 +1341,36 @@
   }
 
   // ----- Mapa de calor: una capa a la vez, se actualiza al mover o acercar el mapa -----
+  // ----- Reporte de la ubicacion (se muestra en el visor de documentos del CRM para imprimir / guardar PDF) -----
+  var SELF_CRM = (document.currentScript && document.currentScript.src) || "";
+  var reportBtn = document.getElementById("liReportBtn");
+  if (reportBtn) {
+    reportBtn.addEventListener("click", function () {
+      if (!lastResult || !lastResult.r) return;
+      var r = lastResult.r;
+      if (!r.real) {
+        alert("El reporte necesita datos reales de la zona. Este punto no tiene cobertura de datos todavia.");
+        return;
+      }
+      var html = TLI.reportHtml({
+        fecha: new Date(),
+        direccion: lastResult.address,
+        cocina: lastResult.cuisine,
+        cliente: (clientNameEl.value || "").trim(),
+        assetBase: SELF_CRM ? new URL("./", SELF_CRM).href : "",
+        op: { overall10: r.overall10, tierLabel: TLI.tier(r.overall10).label },
+        core: r.core || null,
+        ls: lastResult.locationScore || TLI.locationScoreFor(r, lastManual),
+      });
+      if (!html) {
+        alert("El reporte no esta disponible en este momento. Recarga la pagina e intenta de nuevo.");
+        return;
+      }
+      var title = "Reporte de ubicacion - " + String(lastResult.address || "").replace(/[\\/:*?"<>|]+/g, "-").trim().slice(0, 60);
+      if (window.TrylaCRM && window.TrylaCRM.showDocument) window.TrylaCRM.showDocument(html, title);
+    });
+  }
+
   var heatBox = document.getElementById("liHeat");
   var heatKind = null, heatSeq = 0, heatTimer = null;
   var HEAT_ORIGIN_TXT = { medido: "medido", indirecto: "indirecto", oferta: "oferta" };
