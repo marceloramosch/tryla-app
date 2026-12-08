@@ -18,7 +18,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Tryla CRM">
-<link rel="stylesheet" href="../location-intel.css?v=20261207a">
+<link rel="stylesheet" href="../location-intel.css?v=20261208a">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <style>
   @font-face{font-family:'Unbounded';src:url('../fonts/unbounded-800.woff2') format('woff2');font-weight:800;font-display:swap;}
@@ -405,6 +405,17 @@
     .li-ls-input{ width:62px; padding:6px; }
     .li-ls-badge{ font-size:9.5px; padding:2px 6px; }
   }
+  /* Candidatas (ranking) y analisis por lote */
+  .li-rank-controls{ display:flex; flex-wrap:wrap; gap:12px 16px; align-items:center; margin:8px 0 10px; }
+  .li-rank-controls label{ display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--text); }
+  .li-rank-controls select{ padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--text); font:inherit; font-size:16px; }
+  .panel .li-rank-note{ margin:8px 0 0; min-height:16px; }
+  .li-rank-ls{ font-weight:800; color:var(--blue); }
+  .li-batch{ margin-top:14px; border-top:1px solid var(--border); padding-top:10px; }
+  .li-batch summary{ cursor:pointer; color:var(--blue); font-weight:700; font-size:13px; }
+  .li-batch textarea{ width:100%; min-height:110px; margin-top:8px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--text); font:inherit; font-size:16px; box-sizing:border-box; }
+  .li-batch-fails{ margin:6px 0 0; padding-left:18px; font-size:12px; color:#A12E22; }
+  .li-attrib{ margin:10px 4px 0; font-size:11.5px; }
   /* Mapa de calor */
   .li-heat{ margin-top:12px; padding-top:12px; border-top:1px solid var(--border); }
   .li-heat-title{ font-family:'Sora',Arial,sans-serif; font-size:13px; color:var(--text); margin-bottom:8px; }
@@ -2083,6 +2094,38 @@
       </div>
     </div>
 
+    <div class="panel" id="liRankPanel">
+      <h2>Candidatas</h2>
+      <div class="hint">Ranking de tus an&aacute;lisis guardados por TRYLA Location Score. Un asterisco (*) indica score provisional: faltan criterios por capturar, as&iacute; que compara con cuidado.</div>
+      <div class="li-rank-controls">
+        <label><input type="checkbox" id="liRankComplete"> Solo con los 8 criterios</label>
+        <label>Mostrar
+          <select id="liRankTop"><option value="10">Top 10</option><option value="all">Todas</option></select>
+        </label>
+        <button type="button" class="btn-small" id="liRankCsv">Descargar CSV</button>
+      </div>
+      <div class="table-scroll">
+        <table class="crm crm-cards" data-title-col="1">
+          <thead>
+            <tr><th>#</th><th>Direcci&oacute;n</th><th>Cliente</th><th>Cocina</th><th>Location Score</th><th>Opportunity</th><th>Cobertura</th><th></th></tr>
+          </thead>
+          <tbody id="liRankTable"></tbody>
+        </table>
+      </div>
+      <div class="hint li-rank-note" id="liRankNote"></div>
+      <details class="li-batch">
+        <summary>Analizar varias direcciones a la vez</summary>
+        <div class="hint">Pega una direcci&oacute;n por l&iacute;nea (m&aacute;ximo 60). Se analizan con la cocina elegida arriba y se guardan solas, una por segundo. Los criterios manuales quedan vac&iacute;os: se capturan despu&eacute;s con "Ver".</div>
+        <textarea id="liBatchText" rows="6" placeholder="1500 Marilla St, Dallas TX&#10;2401 Main St, Dallas TX"></textarea>
+        <div class="actions" style="margin-top:8px;">
+          <button class="primary" type="button" id="liBatchRun">Analizar y guardar todas</button>
+          <button type="button" id="liBatchCancel" hidden>Cancelar</button>
+        </div>
+        <div class="hint li-rank-note" id="liBatchStatus" role="status"></div>
+        <ul class="li-batch-fails" id="liBatchFails"></ul>
+      </details>
+    </div>
+
     <div class="panel">
       <h2>An&aacute;lisis guardados</h2>
       <div class="hint">Historial local de ubicaciones evaluadas para leads y clientes.</div>
@@ -2095,6 +2138,8 @@
         </table>
       </div>
     </div>
+    <div class="hint li-attrib" data-no-i18n>This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.</div>
+    <div class="hint li-attrib">Fuentes: poblaci&oacute;n e ingreso, Census ACS 5 a&ntilde;os; empleos, Census LEHD LODES 2024; lugares, &copy; colaboradores de OpenStreetMap (v&iacute;a Geoapify); mapa, &copy; OpenStreetMap.</div>
   </div>
 
   <!-- ===================== TAB: FINANCIAMIENTO ===================== -->
@@ -2579,24 +2624,24 @@
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0" integrity="sha384-UagCvVPT5XXA0Hx+nJYUAGBFseHT9zBgpJMSebsAxl9lciTwbT+39j5VfRjdP5Tp" crossorigin="anonymous"></script>
-<script src="../supabase-config.js?v=20261207a"></script>
-<script src="../cloud-store.js?v=20261207a"></script>
-<script src="../sites-store.js?v=20261207a"></script>
-<script src="../shared-quotes-store.js?v=20261207a"></script>
-<script src="../client-portal-store.js?v=20261207a"></script>
-<script src="../sites-builder.js?v=20261207a"></script>
-<script src="../data/trailers.js?v=20261207a"></script>
-<script src="../data/components.js?v=20261207a"></script>
-<script src="../blueprint-data.js?v=20261207a"></script>
-<script src="../blueprints.js?v=20261207a"></script>
-<script src="../weekly-report.js?v=20261207a"></script>
-<script src="../my-panel.js?v=20261207a"></script>
-<script src="../crm-i18n.js?v=20261207a"></script>
-<script src="../data/equipment-i18n.js?v=20261207a"></script>
-<script src="../data/method.js?v=20261207a"></script>
-<script src="../tryla-app.js?v=20261207a"></script>
+<script src="../supabase-config.js?v=20261208a"></script>
+<script src="../cloud-store.js?v=20261208a"></script>
+<script src="../sites-store.js?v=20261208a"></script>
+<script src="../shared-quotes-store.js?v=20261208a"></script>
+<script src="../client-portal-store.js?v=20261208a"></script>
+<script src="../sites-builder.js?v=20261208a"></script>
+<script src="../data/trailers.js?v=20261208a"></script>
+<script src="../data/components.js?v=20261208a"></script>
+<script src="../blueprint-data.js?v=20261208a"></script>
+<script src="../blueprints.js?v=20261208a"></script>
+<script src="../weekly-report.js?v=20261208a"></script>
+<script src="../my-panel.js?v=20261208a"></script>
+<script src="../crm-i18n.js?v=20261208a"></script>
+<script src="../data/equipment-i18n.js?v=20261208a"></script>
+<script src="../data/method.js?v=20261208a"></script>
+<script src="../tryla-app.js?v=20261208a"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-<script src="../location-intel.js?v=20261207a"></script>
+<script src="../location-intel.js?v=20261208a"></script>
 <script>
   // Registra el service worker para que el CRM se pueda instalar como app
   // (icono en pantalla de inicio, abre sin barra del navegador, carga al instante).
