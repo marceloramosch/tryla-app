@@ -4199,6 +4199,13 @@
     totals: quoteTotals,
     isInvoice: isInvoice,
     syncSet: function (k, v) { syncSet(k, v); },
+    // Muestra un documento HTML ya armado en el visor compartido (para imprimir / guardar como PDF)
+    showDocument: function (html, title) {
+      previewDoc.innerHTML = html;
+      currentDocTitle = title || "Documento";
+      previewWrap.classList.add("show");
+      previewWrap.scrollIntoView({ behavior: "smooth" });
+    },
     // Para "Mi Panel": tareas abiertas del CRM y leads calientes sin tocar (mismas reglas que los Avisos)
     tasks: function () {
       return allOpenTasks().map(function (it) { return { clientId: it.client.id, client: it.client.name, id: it.task.id, text: it.task.text, dueAt: it.task.dueAt || "" }; });

@@ -30,11 +30,11 @@
         "nombre": "Flujo vehicular",
         "peso": 15,
         "origen": "manual",
-        "fuente": "Captura manual (sera medido cuando se integre TxDOT)."
+        "fuente": "Captura manual (será medido cuando se integre TxDOT)."
       },
       {
         "id": "concentracion_laboral",
-        "nombre": "Concentracion laboral",
+        "nombre": "Concentración laboral",
         "peso": 15,
         "origen": "medido",
         "fuente": "Census LEHD LODES: empleos dentro del radio."
@@ -48,7 +48,7 @@
       },
       {
         "id": "competencia",
-        "nombre": "Competencia gastronomica",
+        "nombre": "Competencia gastronómica",
         "peso": 10,
         "origen": "estimado",
         "fuente": "Brecha demanda vs oferta del modelo (mayor = menos saturado)."
