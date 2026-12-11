@@ -52,7 +52,7 @@
   var FICHA_SHEET = ["cliente", "folio", "color", "modelo", "ac", "ejes", "ventana", "campana", "agua_limpia", "agua_residual", "generador", "calentador", "observaciones"];
 
   var doc = null, selId = null, tool = "select", hist = [], histI = -1, cropMode = false;
-  var style = { stroke: "#06038D", fill: "none", sw: 4, dash: false, size: 34 };
+  var style = { stroke: "#06038D", fill: "none", sw: 4, dash: false, size: 34, mode: "none" };
   var root, svgHost, selTarget = "auto";
 
   // ---------- Documento ----------
@@ -155,12 +155,28 @@
   }
   function dashAttr(o) { return o.dash ? ' stroke-dasharray="' + (o.sw * 3) + " " + (o.sw * 2) + '"' : ""; }
 
+  // Forma generica (caja, caja redondeada, triangulo, rombo, elipse) con relleno solido / tinte / sin relleno
+  function fillOp(o) { return o.fill === "none" ? 0 : (o.fo != null ? o.fo : 0.35); }
+  function shapeSVG(o) {
+    var x = Math.min(o.x, o.x + o.w), y = Math.min(o.y, o.y + o.h), w = Math.abs(o.w), h = Math.abs(o.h);
+    var common = ' data-oid="' + o.id + '" fill="' + o.fill + '" fill-opacity="' + fillOp(o) + '" stroke="' + (o.sw ? o.stroke : "none") + '" stroke-width="' + (o.sw || 0) + '" stroke-linejoin="round"' + dashAttr(o);
+    if (o.t === "ellipse") return '<ellipse' + common + ' cx="' + R(x + w / 2) + '" cy="' + R(y + h / 2) + '" rx="' + R(w / 2) + '" ry="' + R(h / 2) + '"/>';
+    if (o.shape === "tri") return '<polygon' + common + ' points="' + R(x + w / 2) + "," + R(y) + " " + R(x + w) + "," + R(y + h) + " " + R(x) + "," + R(y + h) + '"/>';
+    if (o.shape === "diamond") return '<polygon' + common + ' points="' + R(x + w / 2) + "," + R(y) + " " + R(x + w) + "," + R(y + h / 2) + " " + R(x + w / 2) + "," + R(y + h) + " " + R(x) + "," + R(y + h / 2) + '"/>';
+    var rx = Math.min(o.rx || 0, w / 2, h / 2);
+    return '<rect' + common + ' x="' + R(x) + '" y="' + R(y) + '" width="' + R(w) + '" height="' + R(h) + '"' + (rx ? ' rx="' + R(rx) + '"' : "") + "/>";
+  }
   function renderObj(o, L, num) {
+    var s = renderObj0(o, L, num);
+    if (s && o.op != null && o.op < 1) s = '<g opacity="' + o.op + '">' + s + "</g>";
+    return s;
+  }
+  function renderObj0(o, L, num) {
     var s = "";
     if (o.t === "comp") {
       var lib = libById(o.lib); if (!lib) return "";
       var p = toSheet(o, L);
-      var tr = o.mirror ? ' transform="translate(' + R(p.x * 2 + p.w) + ',0) scale(-1,1)"' : "";
+      var tr = (o.mirror || o.flipv) ? ' transform="' + (o.mirror ? "translate(" + R(p.x * 2 + p.w) + ",0) scale(-1,1)" : "") + (o.mirror && o.flipv ? " " : "") + (o.flipv ? "translate(0," + R(p.y * 2 + p.h) + ") scale(1,-1)" : "") + '"' : "";
       var cr = o.crop || {}, cl = cr.l || 0, ct = cr.t || 0, crr = cr.r || 0, cb = cr.b || 0;
       if (cl || ct || crr || cb) {
         var fw = p.w / (1 - cl - crr), fh = p.h / (1 - ct - cb);
@@ -180,18 +196,26 @@
       }
       s += "</g>";
       if (num) s += '<g data-badge="' + o.id + '" style="cursor:move">' + badge(q.x + q.w / 2 + (o.bdx || 0), q.y + q.h + 26 + (o.bdy || 0), num) + "</g>";
-    } else if (o.t === "rect") {
-      s += '<rect data-oid="' + o.id + '" x="' + R(Math.min(o.x, o.x + o.w)) + '" y="' + R(Math.min(o.y, o.y + o.h)) + '" width="' + R(Math.abs(o.w)) + '" height="' + R(Math.abs(o.h)) + '" fill="' + o.fill + '" stroke="' + o.stroke + '" stroke-width="' + o.sw + '"' + dashAttr(o) + ' fill-opacity="' + (o.fill === "none" ? 0 : 0.35) + '"/>';
-    } else if (o.t === "ellipse") {
-      s += '<ellipse data-oid="' + o.id + '" cx="' + R(o.x + o.w / 2) + '" cy="' + R(o.y + o.h / 2) + '" rx="' + R(Math.abs(o.w) / 2) + '" ry="' + R(Math.abs(o.h) / 2) + '" fill="' + o.fill + '" stroke="' + o.stroke + '" stroke-width="' + o.sw + '"' + dashAttr(o) + ' fill-opacity="' + (o.fill === "none" ? 0 : 0.35) + '"/>';
+    } else if (o.t === "rect" || o.t === "ellipse") {
+      s += shapeSVG(o);
     } else if (o.t === "line") {
       s += '<line data-oid="' + o.id + '" x1="' + R(o.x1) + '" y1="' + R(o.y1) + '" x2="' + R(o.x2) + '" y2="' + R(o.y2) + '" stroke="' + o.stroke + '" stroke-width="' + o.sw + '" stroke-linecap="round"' + dashAttr(o) + "/>";
+      if (o.dim) {
+        var da = Math.atan2(o.y2 - o.y1, o.x2 - o.x1), tk = 14 + o.sw * 2, nx = -Math.sin(da) * tk, ny = Math.cos(da) * tk, dl = Math.hypot(o.x2 - o.x1, o.y2 - o.y1), lab = o.label || fmtFt(dl / L.views.right.pxft);
+        s += '<g data-oid="' + o.id + '" stroke="' + o.stroke + '" stroke-width="' + o.sw + '" stroke-linecap="round"><line x1="' + R(o.x1 - nx) + '" y1="' + R(o.y1 - ny) + '" x2="' + R(o.x1 + nx) + '" y2="' + R(o.y1 + ny) + '"/><line x1="' + R(o.x2 - nx) + '" y1="' + R(o.y2 - ny) + '" x2="' + R(o.x2 + nx) + '" y2="' + R(o.y2 + ny) + '"/></g>';
+        var tx = (o.x1 + o.x2) / 2 + nx * 1.25, ty = (o.y1 + o.y2) / 2 + ny * 1.25 + 7;
+        s += '<g data-oid="' + o.id + '">' + t(tx, ty, lab, 24, { fill: o.stroke, anchor: "middle", bold: true, halo: true }) + "</g>";
+      }
+      if (o.arrow2) {
+        var a2 = Math.atan2(o.y1 - o.y2, o.x1 - o.x2), hl2 = 14 + o.sw * 2.5;
+        s += '<polygon data-oid="' + o.id + '" points="' + R(o.x1) + "," + R(o.y1) + " " + R(o.x1 - hl2 * Math.cos(a2 - 0.4)) + "," + R(o.y1 - hl2 * Math.sin(a2 - 0.4)) + " " + R(o.x1 - hl2 * Math.cos(a2 + 0.4)) + "," + R(o.y1 - hl2 * Math.sin(a2 + 0.4)) + '" fill="' + o.stroke + '"/>';
+      }
       if (o.arrow) {
         var a = Math.atan2(o.y2 - o.y1, o.x2 - o.x1), hl = 14 + o.sw * 2.5;
         s += '<polygon data-oid="' + o.id + '" points="' + R(o.x2) + "," + R(o.y2) + " " + R(o.x2 - hl * Math.cos(a - 0.4)) + "," + R(o.y2 - hl * Math.sin(a - 0.4)) + " " + R(o.x2 - hl * Math.cos(a + 0.4)) + "," + R(o.y2 - hl * Math.sin(a + 0.4)) + '" fill="' + o.stroke + '"/>';
       }
     } else if (o.t === "path") {
-      s += '<polyline data-oid="' + o.id + '" points="' + o.pts.map(function (p) { return R(p[0]) + "," + R(p[1]); }).join(" ") + '" fill="none" stroke="' + o.stroke + '" stroke-width="' + o.sw + '" stroke-linecap="round" stroke-linejoin="round"/>';
+      s += '<polyline data-oid="' + o.id + '" points="' + o.pts.map(function (p) { return R(p[0]) + "," + R(p[1]); }).join(" ") + '" fill="none" stroke="' + o.stroke + '" stroke-width="' + o.sw + '" stroke-linecap="' + (o.hl ? "butt" : "round") + '" stroke-linejoin="round"' + (o.hl ? ' stroke-opacity="0.4"' : "") + "/>";
     } else if (o.t === "text") {
       var lines = String(o.text).split("\n");
       s += '<g data-oid="' + o.id + '">' + lines.map(function (ln, i) { return t(o.x, o.y + i * o.size * 1.2, ln, o.size, { fill: o.fill, bold: o.bold }); }).join("") + "</g>";
@@ -388,7 +412,18 @@
       }
       if (tool === "pencil") o = { id: uid(), t: "path", pts: [[p.x, p.y]], stroke: style.stroke, sw: style.sw };
       else if (tool === "line" || tool === "arrow") o = { id: uid(), t: "line", x1: p.x, y1: p.y, x2: p.x, y2: p.y, stroke: style.stroke, sw: style.sw, dash: style.dash, arrow: tool === "arrow" };
-      else o = { id: uid(), t: tool, x: p.x, y: p.y, w: 0, h: 0, stroke: style.stroke, fill: style.fill, sw: style.sw, dash: style.dash };
+      else if (tool === "arrow2") o = { id: uid(), t: "line", x1: p.x, y1: p.y, x2: p.x, y2: p.y, stroke: style.stroke, sw: style.sw, dash: style.dash, arrow: true, arrow2: true };
+      else if (tool === "dim") o = { id: uid(), t: "line", dim: true, x1: p.x, y1: p.y, x2: p.x, y2: p.y, stroke: style.stroke, sw: Math.max(2, Math.min(style.sw, 6)) };
+      else if (tool === "hl") o = { id: uid(), t: "path", hl: true, pts: [[p.x, p.y]], stroke: "#FFE600", sw: 26 };
+      else {
+        var fcEl = document.getElementById("bpFill"), fc = style.fill !== "none" ? style.fill : (fcEl ? fcEl.value : style.stroke);
+        o = { id: uid(), t: tool === "ellipse" ? "ellipse" : "rect", x: p.x, y: p.y, w: 0, h: 0, stroke: style.stroke, fill: style.fill, sw: style.sw, dash: style.dash };
+        if (style.mode === "solid") o.fo = 1; else if (style.mode === "tint") o.fo = 0.35;
+        if (tool === "box") { o.fill = fc; o.fo = 1; o.sw = 0; }                 // caja solida de un solo color
+        else if (tool === "rrect") o.rx = 28;
+        else if (tool === "tri" || tool === "diamond") o.shape = tool;
+        else if (tool === "cover") { o.fill = "#ffffff"; o.fo = 1; o.sw = 0; o.stroke = "#ffffff"; }   // tapa blanca para ocultar partes
+      }
       doc.objs.push(o); selId = o.id; drag = { mode: "draw", o: o, sx: p.x, sy: p.y }; e.preventDefault(); return;
     }
     var bdg = e.target.closest ? e.target.closest("[data-badge]") : null;
@@ -400,6 +435,7 @@
     if (oidEl) {
       var obj = byId(oidEl.getAttribute("data-oid"));
       selId = obj.id;
+      if (obj.locked) { draw(); e.preventDefault(); return; }
       var bb = bboxOf(obj, L);
       drag = { mode: "move", o: obj, sx: p.x, sy: p.y, bx: bb.x, by: bb.y, moved: false, copy: JSON.stringify(obj) };
       armTouchDrag(e);
@@ -540,9 +576,10 @@
       items.push(["Paste here", "Ctrl+V", function () { pasteObj(p); }, !clip]);
       items.push(["Duplicate", "Ctrl+D", dupObj], ["Delete", "Del", delObj], "-");
       items.push(["Bring to front", "", function () { reorder(true); }], ["Send to back", "", function () { reorder(false); }]);
+      items.push([o.locked ? "Unlock position" : "Lock position", "", function () { o.locked = !o.locked; commit(); }], ["Opacity: 100% / 60% / 30%", "", function () { o.op = o.op == null || o.op >= 1 ? 0.6 : o.op > 0.5 ? 0.3 : 1; commit(); }]);
       if (isEq) {
         items.push("-");
-        if (o.t === "comp") items.push(["✂ Crop (show only part)…", "", function () { startCrop(o); }], ["Reset crop", "", function () { resetCrop(o); }, !hasCrop(o)], ["Flip horizontally", "", function () { o.mirror = !o.mirror; commit(); }]);
+        if (o.t === "comp") items.push(["✂ Crop (show only part)…", "", function () { startCrop(o); }], ["Reset crop", "", function () { resetCrop(o); }, !hasCrop(o)], ["Flip horizontally", "", function () { o.mirror = !o.mirror; commit(); }], ["Flip vertically", "", function () { o.flipv = !o.flipv; commit(); }]);
         if (o.t === "fss") items.push([o.ps === 2 ? "Use 1 pull station" : "Use 2 pull stations (PS)", "", function () { o.ps = o.ps === 2 ? 1 : 2; commit(); }]);
         items.push(["Edit label…", "", function () { var v = window.prompt("Label shown in the list:", objLabel(o)); if (v != null && v !== "") { o.label = v; commit(); } }, o.t === "fss"]);
         items.push(["Set number…", "", function () { var v = window.prompt("Number on the sheet (empty = automatic):", numbering().map[o.id]); if (v == null) return; v = String(v).trim(); if (v === "") delete o.num; else o.num = /^\d+$/.test(v) ? parseInt(v, 10) : v.slice(0, 4); if (o.grp) doc.objs.forEach(function (m) { if (m.grp === o.grp) { if (o.num == null) delete m.num; else m.num = o.num; } }); commit(); }]);
@@ -559,8 +596,14 @@
         if ("dash" in o || o.t === "line" || o.t === "rect" || o.t === "ellipse") items.push([o.dash ? "Solid line" : "Dashed line", "", function () { o.dash = !o.dash; commit(); }]);
         items.push(["Thicker", "", function () { o.sw = Math.min(30, o.sw + 2); commit(); }], ["Thinner", "", function () { o.sw = Math.max(1, o.sw - 2); commit(); }]);
         items.push(["Use current line color", "", function () { o.stroke = style.stroke; commit(); }]);
-        if (o.t === "rect" || o.t === "ellipse") items.push(["Use current fill", "", function () { o.fill = style.fill; commit(); }], ["No fill", "", function () { o.fill = "none"; commit(); }]);
-        if (o.t === "line") items.push(["Arrow head on/off", "", function () { o.arrow = !o.arrow; commit(); }]);
+        if (o.t === "rect" || o.t === "ellipse") {
+          var fcol = function () { return style.fill !== "none" ? style.fill : (o.fill !== "none" ? o.fill : "#5b54ff"); };
+          items.push(["Solid fill (one color)", "", function () { o.fill = fcol(); o.fo = 1; commit(); }], ["Tint fill (35%)", "", function () { o.fill = fcol(); o.fo = 0.35; commit(); }], ["No fill (outline only)", "", function () { o.fill = "none"; commit(); }]);
+          if (o.t === "rect" && !o.shape) items.push([o.rx ? "Square corners" : "Rounded corners", "", function () { o.rx = o.rx ? 0 : 28; commit(); }]);
+          items.push(["No outline", "", function () { o.sw = 0; commit(); }, !o.sw]);
+        }
+        if (o.t === "line") items.push(["Arrow head on/off", "", function () { o.arrow = !o.arrow; commit(); }], ["Start arrow head on/off", "", function () { o.arrow2 = !o.arrow2; commit(); }]);
+        if (o.t === "line" && o.dim) items.push(["Edit dimension label…", "", function () { var v = window.prompt("Label (empty = measured length):", o.label || ""); if (v == null) return; if (v === "") delete o.label; else o.label = v.slice(0, 20); commit(); }]);
       }
     } else {
       items.push(["Paste here", "Ctrl+V", function () { pasteObj(p); }, !clip], ["Undo", "Ctrl+Z", function () { undo(-1); }], ["Redo", "", function () { undo(1); }]);
@@ -814,7 +857,8 @@
         return '<button type="button" class="bp-pitem" draggable="true" data-lib="' + esc(l.id) + '"><span class="bp-ph"><img src="' + ASSET + esc(l.file) + '" alt="" loading="lazy"></span><span class="bp-pl">' + esc(l.label) + "<br><small>" + fmtFt(l.w) + " × " + fmtFt(l.h) + "</small></span></button>";
       }).join("");
   }
-  var TNAME = { rect: "Rectangle", ellipse: "Ellipse", path: "Drawing", text: "Text" };
+  var TNAME = { rect: "Box", ellipse: "Ellipse", path: "Drawing", text: "Text" };
+  function nameOf(o) { return o.t === "rect" ? (o.shape === "tri" ? "Triangle" : o.shape === "diamond" ? "Diamond" : o.rx ? "Rounded box" : (o.fill !== "none" && o.fo === 1 && !o.sw ? "Solid box" : "Box")) : o.t === "line" ? (o.dim ? "Dimension" : o.arrow2 ? "Double arrow" : o.arrow ? "Arrow" : "Line") : o.t === "path" && o.hl ? "Highlight" : TNAME[o.t]; }
   function renderSide() {
     var el = document.getElementById("bpProps"); if (!el) return;
     var ae = document.activeElement;
@@ -823,7 +867,7 @@
     var o = selId ? byId(selId) : null, h = "", nm = numbering();
     if (!o) h = '<div class="hint">Select an object to edit it. Keys: Delete removes, arrows move, Ctrl+Z undoes, Ctrl+D duplicates. Right-click an element for all options (cut, copy, paste, flip, edit…). Hold Alt while dragging to turn off snapping. Drag a numbered badge to reposition it.</div>';
     else {
-      h += "<b>" + esc(o.t === "comp" || o.t === "fss" ? objLabel(o) : o.t === "line" ? (o.arrow ? "Arrow" : "Line") : TNAME[o.t]) + "</b>";
+      h += "<b>" + esc(o.t === "comp" || o.t === "fss" ? objLabel(o) : nameOf(o)) + "</b>";
       if (o.t === "comp" || o.t === "fss") {
         h += '<label class="bp-m">Number on sheet<input type="text" inputmode="numeric" data-num="' + o.id + '" value="' + esc(nm.map[o.id]) + '"></label>';
         h += '<div class="bp-btnrow"><button type="button" class="btn-small" data-mv="up" title="Move up the list">▲ No.</button><button type="button" class="btn-small" data-mv="down" title="Move down the list">▼ No.</button><button type="button" class="btn-small" data-act="badge0">Reset badge</button></div>';
@@ -841,9 +885,20 @@
         h += '<label class="bp-m">Text<textarea data-p="text" rows="2">' + esc(o.text) + '</textarea></label><label class="bp-m">Size<input type="number" min="12" max="120" data-p="size" value="' + esc(o.size) + '"></label><label class="bp-m">Color<input type="color" data-p="fill" value="' + esc(o.fill) + '"></label>';
       } else {
         h += '<label class="bp-m">Line<input type="color" data-p="stroke" value="' + esc(o.stroke) + '"></label><label class="bp-m">Width<input type="number" min="1" max="30" data-p="sw" value="' + esc(o.sw) + '"></label>';
-        if (o.t === "rect" || o.t === "ellipse") h += '<label class="bp-m">Fill<input type="color" data-p="fill" value="' + (o.fill === "none" ? "#ffffff" : esc(o.fill)) + '"></label><label class="bp-check"><input type="checkbox" data-p="nofill"' + (o.fill === "none" ? " checked" : "") + "> No fill</label>";
+        if (o.t === "rect" || o.t === "ellipse") {
+          var fm = o.fill === "none" ? "none" : (o.fo === 1 ? "solid" : "tint");
+          h += '<label class="bp-m">Fill type<select data-p="fillmode"><option value="none"' + (fm === "none" ? " selected" : "") + '>Outline only</option><option value="tint"' + (fm === "tint" ? " selected" : "") + '>Tint (35%)</option><option value="solid"' + (fm === "solid" ? " selected" : "") + ">Solid color</option></select></label>";
+          h += '<label class="bp-m">Fill color<input type="color" data-p="fill" value="' + (o.fill === "none" ? "#ffffff" : esc(o.fill)) + '"></label>';
+          h += '<label class="bp-m">Fill opacity (%)<input type="number" min="5" max="100" step="5" data-p="fo100" value="' + Math.round(fillOp(o) * 100 || 35) + '"></label>';
+          if (o.t === "rect" && !o.shape) h += '<label class="bp-m">Corner radius<input type="number" min="0" max="200" step="4" data-p="rx" value="' + esc(o.rx || 0) + '"></label>';
+        }
+        if (o.t === "line" && o.dim) h += '<label class="bp-m">Label (empty = measured length)<input type="text" data-p="label" value="' + esc(o.label || "") + '"></label>';
+        if (o.t === "line") h += '<label class="bp-check"><input type="checkbox" data-p="arrow"' + (o.arrow ? " checked" : "") + "> Arrow head at the end</label>" + '<label class="bp-check"><input type="checkbox" data-p="arrow2"' + (o.arrow2 ? " checked" : "") + "> Arrow head at the start</label>";
         if (o.t !== "path") h += '<label class="bp-check"><input type="checkbox" data-p="dash"' + (o.dash ? " checked" : "") + "> Dashed line</label>";
       }
+      h += '<label class="bp-m">Opacity (%)<input type="number" min="5" max="100" step="5" data-p="op100" value="' + Math.round((o.op != null ? o.op : 1) * 100) + '"></label>';
+      if (o.t === "comp") h += '<label class="bp-check"><input type="checkbox" data-p="flipv"' + (o.flipv ? " checked" : "") + "> Flip vertically</label>";
+      h += '<label class="bp-check"><input type="checkbox" data-p="locked"' + (o.locked ? " checked" : "") + "> Lock position (cannot be dragged)</label>";
       h += '<div class="bp-btnrow"><button type="button" class="btn-small" data-act="dup">Duplicate</button><button type="button" class="btn-small" data-act="front">To front</button><button type="button" class="btn-small" data-act="back">To back</button><button type="button" class="btn-small" data-act="del">Delete</button></div>';
     }
     if (!keepProps) { el.innerHTML = h; el.setAttribute("data-sel", selId || ""); }
@@ -878,12 +933,20 @@
       '<button type="button" class="bp-tool" data-tool="pencil" title="Pencil">✎ Pencil</button>' +
       '<button type="button" class="bp-tool" data-tool="line" title="Line (Shift = straight)">╱ Line</button>' +
       '<button type="button" class="bp-tool" data-tool="arrow" title="Arrow">➜ Arrow</button>' +
-      '<button type="button" class="bp-tool" data-tool="rect" title="Box">▭ Box</button>' +
+      '<button type="button" class="bp-tool" data-tool="arrow2" title="Double arrow">⟷ 2-way</button>' +
+      '<button type="button" class="bp-tool" data-tool="rect" title="Box (outline, or filled with the Fill type)">▭ Box</button>' +
+      '<button type="button" class="bp-tool" data-tool="box" title="Solid box: filled with one color, no outline">■ Solid box</button>' +
+      '<button type="button" class="bp-tool" data-tool="rrect" title="Rounded box">▢ Rounded</button>' +
       '<button type="button" class="bp-tool" data-tool="ellipse" title="Ellipse">◯ Ellipse</button>' +
+      '<button type="button" class="bp-tool" data-tool="tri" title="Triangle">△ Triangle</button>' +
+      '<button type="button" class="bp-tool" data-tool="diamond" title="Diamond">◇ Diamond</button>' +
+      '<button type="button" class="bp-tool" data-tool="dim" title="Dimension line (shows the length in feet)">↔ Dimension</button>' +
+      '<button type="button" class="bp-tool" data-tool="hl" title="Highlighter">🖍 Highlight</button>' +
+      '<button type="button" class="bp-tool" data-tool="cover" title="White-out: covers anything underneath">▯ White-out</button>' +
       '<button type="button" class="bp-tool" data-tool="text" title="Text">T Text</button>' +
       '<span class="bp-sep"></span>' +
       '<label class="bp-c" title="Line / text color">Line <input type="color" id="bpStroke" value="#06038d"></label>' +
-      '<label class="bp-c" title="Fill">Fill <input type="color" id="bpFill" value="#5b54ff"></label><label class="bp-c"><input type="checkbox" id="bpNoFill" checked> none</label>' +
+      '<label class="bp-c" title="Fill">Fill <input type="color" id="bpFill" value="#5b54ff"></label><label class="bp-c" title="Fill type for boxes and ellipses">Type <select id="bpFillMode"><option value="none" selected>Outline only</option><option value="tint">Tint (35%)</option><option value="solid">Solid color</option></select></label>' +
       '<label class="bp-c" title="Width">Width <input type="number" id="bpSw" min="1" max="30" value="4" style="width:54px"></label>' +
       '<label class="bp-c"><input type="checkbox" id="bpDash"> dashed</label>' +
       '<span class="bp-sep"></span>' +
@@ -960,9 +1023,14 @@
       if (p === "nofill") { o.fill = v ? "none" : (document.querySelector('[data-p="fill"]') ? document.querySelector('[data-p="fill"]').value : "#5b54ff"); }
       else if (p === "price" || p === "wft" || p === "hft" || p === "bft" || p === "xft" || p === "sw" || p === "size") o[p] = parseFloat(v) || 0;
       else if (p === "ps") o.ps = parseInt(v, 10);
+      else if (p === "fillmode") { if (v === "none") o.fill = "none"; else { if (o.fill === "none") o.fill = style.fill !== "none" ? style.fill : (document.querySelector('[data-p="fill"]') ? document.querySelector('[data-p="fill"]').value : "#5b54ff"); o.fo = v === "solid" ? 1 : 0.35; } renderSide(); }
+      else if (p === "fo100") { o.fo = Math.max(0.05, Math.min(1, (parseFloat(v) || 35) / 100)); if (o.fill === "none") o.fill = style.fill !== "none" ? style.fill : "#5b54ff"; }
+      else if (p === "op100") o.op = Math.max(0.05, Math.min(1, (parseFloat(v) || 100) / 100));
+      else if (p === "rx") o.rx = Math.max(0, parseFloat(v) || 0);
+      else if (p === "arrow" || p === "arrow2" || p === "flipv" || p === "locked") o[p] = !!v;
       else if (p === "label") { o.label = v; }
       else o[p] = v;
-      if (p === "text" || p === "fill" || p === "stroke" || p === "sw" || p === "size" || p === "dash" || p === "mirror" || p === "view" || p === "ps" || p === "wft" || p === "hft" || p === "bft" || p === "xft" || p === "price" || p === "nofill" || p === "label") { draw(); autosave(); }
+      if (p === "text" || p === "fill" || p === "stroke" || p === "sw" || p === "size" || p === "dash" || p === "mirror" || p === "view" || p === "ps" || p === "wft" || p === "hft" || p === "bft" || p === "xft" || p === "price" || p === "nofill" || p === "label" || /^(fillmode|fo100|op100|rx|arrow|arrow2|flipv|locked)$/.test(p)) { draw(); autosave(); }
     });
     root.addEventListener("change", function (e) {
       var d = e.target.dataset || {};
@@ -971,11 +1039,11 @@
     });
     document.getElementById("bpAutoNum").addEventListener("click", autoNumber);
     document.getElementById("bpDefaults").addEventListener("click", function () { if (addDefaults(doc)) { commit(); } else alert("All standard pieces are already on the sheet."); });
-    ["bpStroke", "bpFill", "bpSw", "bpDash", "bpNoFill"].forEach(function (id) {
+    ["bpStroke", "bpFill", "bpSw", "bpDash", "bpFillMode"].forEach(function (id) {
       document.getElementById(id).addEventListener("input", function () {
         style.stroke = document.getElementById("bpStroke").value; style.sw = parseInt(document.getElementById("bpSw").value, 10) || 4;
-        style.dash = document.getElementById("bpDash").checked; style.fill = document.getElementById("bpNoFill").checked ? "none" : document.getElementById("bpFill").value;
-        var o = selId && byId(selId); if (o && o.t !== "comp" && o.t !== "fss" && o.t !== "text") { o.stroke = style.stroke; o.sw = style.sw; if ("dash" in o) o.dash = style.dash; if (o.t === "rect" || o.t === "ellipse") o.fill = style.fill; draw(); }
+        style.dash = document.getElementById("bpDash").checked; style.mode = document.getElementById("bpFillMode").value; style.fill = style.mode === "none" ? "none" : document.getElementById("bpFill").value;
+        var o = selId && byId(selId); if (o && o.t !== "comp" && o.t !== "fss" && o.t !== "text") { o.stroke = style.stroke; o.sw = style.sw; if ("dash" in o) o.dash = style.dash; if (o.t === "rect" || o.t === "ellipse") { o.fill = style.fill; if (style.mode === "solid") o.fo = 1; else if (style.mode === "tint") o.fo = 0.35; } draw(); }
         if (o && o.t === "text") { o.fill = style.stroke; draw(); }
       });
     });

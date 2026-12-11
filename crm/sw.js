@@ -2,7 +2,7 @@
 // fuentes/iconos propios) para que abra al instante como una app instalada. Nunca
 // cachea Supabase ni nada fuera de este origen: el CRM siempre debe leer datos
 // frescos, el offline es solo para que la app no quede en blanco sin señal.
-const CACHE = "tryla-crm-v5";
+const CACHE = "tryla-crm-v6";
 const SHELL = [
   "./",
   "./index.html",
